@@ -6,12 +6,11 @@ import { useCommandPalette } from '../hooks/use-command-palette';
 import { useKeyboardShortcuts } from '../hooks/use-keyboard-shortcuts';
 import { useScriptExecutionToast } from '../hooks/use-script-execution-toast';
 import { useUpdateToast } from '../hooks/use-update-toast';
-import { getThemeById } from '../lib/theme-config';
 import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
 
 export function AppLayout() {
-  const { settings } = useSettingsContext();
+  const { resolvedTheme } = useSettingsContext();
   const { isOpen, open, close } = useCommandPalette();
   useUpdateToast();
   useScriptExecutionToast();
@@ -21,7 +20,7 @@ export function AppLayout() {
     <div className="relative flex h-screen flex-col overflow-hidden">
       <Toaster
         position="bottom-right"
-        theme={getThemeById(settings.theme).isDark ? 'dark' : 'light'}
+        theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
         toastOptions={{
           style: {
             background: 'var(--color-card)',

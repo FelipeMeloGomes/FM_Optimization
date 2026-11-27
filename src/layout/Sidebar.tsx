@@ -84,8 +84,8 @@ export function SidebarLink({ to, icon: Icon, label, collapsed }: SidebarLinkPro
 
 export function Sidebar({ openCommandPalette, defaultCollapsed = false }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  const { settings } = useSettingsContext();
-  const theme = getThemeById(settings.theme);
+  const { settings, resolvedTheme } = useSettingsContext();
+  const theme = getThemeById(resolvedTheme);
   const glowColor = theme.signature?.glowColor;
 
   const groups = CATEGORIES.filter((category) => category.id !== 'configuracoes')

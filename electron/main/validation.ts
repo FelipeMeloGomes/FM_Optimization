@@ -85,7 +85,7 @@ export const CleanerIdsPayloadSchema = z.object({
 });
 
 export const SettingsSchema = z.object({
-  theme: z.enum(['light', 'dark', 'midnight', 'amber', 'emerald', 'batman']).default('dark'),
+  theme: z.enum(['light', 'dark', 'auto']).default('dark'),
   accentColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)

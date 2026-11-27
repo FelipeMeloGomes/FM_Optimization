@@ -5,8 +5,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppSettings } from '../../electron/shared/ipc-types';
 
-const { mockTheme, lenisState } = vi.hoisted(() => ({
+const { mockTheme, mockResolvedTheme, lenisState } = vi.hoisted(() => ({
   mockTheme: { value: 'dark' as AppSettings['theme'] },
+  mockResolvedTheme: { value: 'dark' as 'light' | 'dark' },
   lenisState: { instances: 0 },
 }));
 
@@ -43,7 +44,10 @@ vi.mock('sonner', () => ({
   Toaster: ({ theme }: { theme: string }) => <div data-toaster-theme={theme} />,
 }));
 vi.mock('../contexts/SettingsContext', () => ({
-  useSettingsContext: () => ({ settings: { theme: mockTheme.value } }),
+  useSettingsContext: () => ({
+    settings: { theme: mockTheme.value },
+    resolvedTheme: mockResolvedTheme.value,
+  }),
 }));
 vi.mock('react-router-dom', () => ({ Outlet: () => <main>conteudo</main> }));
 
@@ -70,11 +74,20 @@ describe('AppLayout', () => {
 
   it('usa o tema do Toaster conforme o tema configurado', () => {
     mockTheme.value = 'dark';
+    mockResolvedTheme.value = 'dark';
     expect(renderToStaticMarkup(<AppLayout />)).toContain('data-toaster-theme="dark"');
 
     mockTheme.value = 'light';
+    mockResolvedTheme.value = 'light';
     const light = renderToStaticMarkup(<AppLayout />);
     expect(light).toContain('data-toaster-theme="light"');
     expect(light).not.toContain('richColors');
+  });
+
+  it('usa o tema resolvido do Automático no Toaster', () => {
+    mockTheme.value = 'auto';
+    mockResolvedTheme.value = 'dark';
+
+    expect(renderToStaticMarkup(<AppLayout />)).toContain('data-toaster-theme="dark"');
   });
 });

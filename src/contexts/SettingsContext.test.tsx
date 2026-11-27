@@ -5,8 +5,36 @@ import type { AppSettings } from '../../electron/shared/ipc-types';
 
 import { SettingsProvider, useSettingsContext } from './SettingsContext';
 
+type MediaListener = (event: { matches: boolean }) => void;
+
+const system = vi.hoisted(() => ({ dark: false, listeners: [] as MediaListener[] }));
+
+function installSystemTheme(dark: boolean) {
+  system.dark = dark;
+  system.listeners = [];
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(prefers-color-scheme: dark)' && system.dark,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: (_event: string, listener: MediaListener) => {
+      system.listeners.push(listener);
+    },
+    removeEventListener: (_event: string, listener: MediaListener) => {
+      system.listeners = system.listeners.filter((item) => item !== listener);
+    },
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
+
+function setSystemDark(dark: boolean) {
+  system.dark = dark;
+  for (const listener of system.listeners) listener({ matches: dark });
+}
+
 const SAVED: AppSettings = {
-  theme: 'amber',
+  theme: 'dark',
   accentColor: '#ff8800',
   confirmOnExecute: false,
   autoRestorePoint: false,
@@ -56,17 +84,18 @@ function installApi(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 function Probe() {
-  const { settings, update, loading } = useSettingsContext();
+  const { settings, update, loading, resolvedTheme } = useSettingsContext();
   return (
     <div>
       <span data-testid="loading">{String(loading)}</span>
       <span data-testid="theme">{settings.theme}</span>
+      <span data-testid="resolved-theme">{resolvedTheme}</span>
       <span data-testid="confirm">{String(settings.confirmOnExecute)}</span>
       <span data-testid="vendor">{String(settings.cpuVendorOverride)}</span>
       <button type="button" onClick={() => update({ confirmOnExecute: true })}>
         confirmar
       </button>
-      <button type="button" onClick={() => update({ theme: 'batman' })}>
+      <button type="button" onClick={() => update({ theme: 'light' })}>
         trocar tema
       </button>
     </div>
@@ -84,6 +113,7 @@ function renderProvider() {
 beforeEach(() => {
   document.documentElement.className = '';
   document.documentElement.removeAttribute('style');
+  installSystemTheme(false);
 });
 
 afterEach(() => {
@@ -98,7 +128,7 @@ describe('SettingsProvider', () => {
     expect(screen.getByTestId('loading').textContent).toBe('true');
 
     await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('false'));
-    expect(screen.getByTestId('theme').textContent).toBe('amber');
+    expect(screen.getByTestId('theme').textContent).toBe('dark');
     expect(screen.getByTestId('confirm').textContent).toBe('false');
     expect(screen.getByTestId('vendor').textContent).toBe('intel');
   });
@@ -136,26 +166,59 @@ describe('SettingsProvider', () => {
     act(() => screen.getByRole('button', { name: 'trocar tema' }).click());
 
     expect(screen.getByTestId('confirm').textContent).toBe('true');
-    expect(screen.getByTestId('theme').textContent).toBe('batman');
+    expect(screen.getByTestId('theme').textContent).toBe('light');
   });
 });
 
 describe('SettingsProvider — tema e cor de destaque', () => {
-  it('aplica a classe do tema escuro no elemento raiz', async () => {
+  it('aplica a classe dark para o Tema Dark', async () => {
     installApi();
     renderProvider();
 
-    await waitFor(() => expect(document.documentElement.classList.contains('amber')).toBe(true));
+    await waitFor(() => expect(document.documentElement.classList.contains('dark')).toBe(true));
+    expect(screen.getByTestId('resolved-theme').textContent).toBe('dark');
   });
 
-  it('remove a classe escura anterior ao trocar para um tema claro', async () => {
-    document.documentElement.classList.add('amber');
+  it('remove a classe escura ao usar o Glass Liquid', async () => {
+    document.documentElement.classList.add('dark');
     installApi({ getSettings: vi.fn(async () => ({ ...SAVED, theme: 'light' })) });
     renderProvider();
 
     await waitFor(() => expect(screen.getByTestId('theme').textContent).toBe('light'));
-    expect(document.documentElement.classList.contains('amber')).toBe(false);
-    expect(document.documentElement.classList.contains('light')).toBe(false);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(screen.getByTestId('resolved-theme').textContent).toBe('light');
+  });
+
+  it('resolve o Automático para o Tema Dark quando o Windows está escuro', async () => {
+    installSystemTheme(true);
+    installApi({ getSettings: vi.fn(async () => ({ ...SAVED, theme: 'auto' })) });
+    renderProvider();
+
+    await waitFor(() => expect(screen.getByTestId('resolved-theme').textContent).toBe('dark'));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+  });
+
+  it('resolve o Automático para Glass Liquid quando o Windows está claro', async () => {
+    installSystemTheme(false);
+    installApi({ getSettings: vi.fn(async () => ({ ...SAVED, theme: 'auto' })) });
+    renderProvider();
+
+    await waitFor(() => expect(screen.getByTestId('resolved-theme').textContent).toBe('light'));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('acompanha a troca do tema do Windows em tempo real no modo Automático', async () => {
+    installSystemTheme(true);
+    installApi({ getSettings: vi.fn(async () => ({ ...SAVED, theme: 'auto' })) });
+    renderProvider();
+
+    await waitFor(() => expect(screen.getByTestId('resolved-theme').textContent).toBe('dark'));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    act(() => setSystemDark(false));
+
+    expect(screen.getByTestId('resolved-theme').textContent).toBe('light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
 
   it('deriva a paleta do accent a partir do hex', async () => {

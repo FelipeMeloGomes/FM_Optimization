@@ -56,6 +56,31 @@ afterEach(() => {
   rmSync(sandbox.appData, { recursive: true, force: true });
 });
 
+describe('tema no settings.json', () => {
+  it('mantém o Automático escolhido pelo usuário', () => {
+    writeSettings({ theme: 'auto' });
+    expect(loadSettings().theme).toBe('auto');
+  });
+
+  it.each(['midnight', 'amber', 'emerald', 'batman'])(
+    'descarta o tema removido %s e volta ao Dark',
+    (theme) => {
+      writeSettings({ theme });
+      expect(loadSettings().theme).toBe('dark');
+    }
+  );
+
+  it('grava o Automático no arquivo', () => {
+    const settings = loadSettings();
+    settings.theme = 'auto';
+    saveSettings(settings);
+
+    const written = JSON.parse(readFileSync(settingsFile(), 'utf-8')) as { theme?: string };
+    expect(written.theme).toBe('auto');
+    expect(loadSettings().theme).toBe('auto');
+  });
+});
+
 describe('powerSaveMode no settings.json', () => {
   it('vem habilitado quando o arquivo ainda nao existe', () => {
     expect(loadSettings().powerSaveMode).toBe(true);

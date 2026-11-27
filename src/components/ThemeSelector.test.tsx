@@ -8,7 +8,7 @@ import type { AppSettings } from '../../electron/shared/ipc-types';
  *
  * Cada card precisa persistir o id real do tema (não o rótulo exibido) e o card
  * ativo é o único que ganha a borda primária e o sufixo "(ativo)" no nome
- * acessível. Sem isso, o usuário clica em "Matrix" e o app salva outro tema.
+ * acessível. Sem isso, o usuário clica em "Automático" e o app salva outro tema.
  */
 
 const state = vi.hoisted(() => ({
@@ -36,36 +36,37 @@ beforeEach(() => {
 });
 
 describe('ThemeSelector', () => {
-  it('lista os seis temas disponíveis', () => {
+  it('lista apenas Glass Liquid, Tema Dark e Automático', () => {
     render(<ThemeSelector />);
 
-    expect(screen.getAllByRole('button')).toHaveLength(6);
-    expect(screen.getByLabelText('Tema Paper')).not.toBeNull();
-    expect(screen.getByLabelText('Tema Terminal (ativo)')).not.toBeNull();
-    expect(screen.getByLabelText('Tema Deep Space')).not.toBeNull();
-    expect(screen.getByLabelText('Tema Forge')).not.toBeNull();
-    expect(screen.getByLabelText('Tema Matrix')).not.toBeNull();
-    expect(screen.getByLabelText('Tema Gotham Noir')).not.toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(3);
+    expect(screen.getByLabelText('Glass Liquid')).not.toBeNull();
+    expect(screen.getByLabelText('Tema Dark (ativo)')).not.toBeNull();
+    expect(screen.getByLabelText('Automático')).not.toBeNull();
+    expect(screen.queryByText('Paper')).toBeNull();
+    expect(screen.queryByText('Matrix')).toBeNull();
   });
 
   it('mostra nome e descrição de cada tema', () => {
     render(<ThemeSelector />);
 
-    expect(screen.getByText('Paper')).not.toBeNull();
-    expect(screen.getByText('Documentacao tecnica')).not.toBeNull();
-    expect(screen.getByText('Gotham Noir')).not.toBeNull();
-    expect(screen.getByText('Film noir gotico')).not.toBeNull();
+    expect(screen.getByText('Glass Liquid')).not.toBeNull();
+    expect(screen.getByText('Vidro transparente')).not.toBeNull();
+    expect(screen.getByText('Tema Dark')).not.toBeNull();
+    expect(screen.getByText('Tema escuro')).not.toBeNull();
+    expect(screen.getByText('Automático')).not.toBeNull();
+    expect(screen.getByText('Segue o Windows')).not.toBeNull();
   });
 
   it('destaca apenas o tema salvo', () => {
-    state.settings = { theme: 'amber' };
+    state.settings = { theme: 'light' };
     render(<ThemeSelector />);
 
-    const active = screen.getByLabelText('Tema Forge (ativo)');
+    const active = screen.getByLabelText('Glass Liquid (ativo)');
     expect(active.classList.contains('border-primary')).toBe(true);
     expect(active.classList.contains('border-border')).toBe(false);
 
-    const inactive = screen.getByLabelText('Tema Terminal');
+    const inactive = screen.getByLabelText('Tema Dark');
     expect(inactive.classList.contains('border-primary')).toBe(false);
     expect(inactive.classList.contains('border-border')).toBe(true);
   });
@@ -73,10 +74,26 @@ describe('ThemeSelector', () => {
   it('salva o id do tema clicado', () => {
     render(<ThemeSelector />);
 
-    fireEvent.click(screen.getByLabelText('Tema Matrix'));
-    expect(state.update).toHaveBeenCalledWith({ theme: 'emerald' });
+    fireEvent.click(screen.getByLabelText('Glass Liquid'));
+    expect(state.update).toHaveBeenCalledWith({ theme: 'light' });
 
-    fireEvent.click(screen.getByLabelText('Tema Gotham Noir'));
-    expect(state.update).toHaveBeenCalledWith({ theme: 'batman' });
+    fireEvent.click(screen.getByLabelText('Automático'));
+    expect(state.update).toHaveBeenCalledWith({ theme: 'auto' });
+
+    fireEvent.click(screen.getByLabelText(/Tema Dark/));
+    expect(state.update).toHaveBeenCalledWith({ theme: 'dark' });
+  });
+
+  it('mostra a prévia do vidro claro do Galdino', () => {
+    render(<ThemeSelector />);
+
+    const card = screen.getByLabelText('Glass Liquid');
+    const preview = card.firstElementChild as HTMLElement;
+    expect(preview.style.background).toContain('rgba(110, 200, 245, 0.47)');
+
+    const miniCard = Array.from(preview.querySelectorAll<HTMLElement>('div')).find(
+      (element) => element.style.backgroundColor === 'rgba(255, 255, 255, 0.47)'
+    );
+    expect(miniCard).toBeDefined();
   });
 });
