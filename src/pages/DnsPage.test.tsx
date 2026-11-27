@@ -66,7 +66,11 @@ function resultado(address: string, latencyMs: number | null) {
 }
 
 beforeEach(() => dns());
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('DnsPage', () => {
   it('mostra a ilustração do servidor rack no banner', () => {
@@ -261,7 +265,55 @@ describe('DnsPage', () => {
     const card = cardFor('Google');
     expect(card.textContent).toContain('Testando');
     expect(card.className).toContain('dns-scan-card');
-    expect(card.querySelector('.dns-scan-line')).not.toBeNull();
+    expect(card.querySelector('.dns-scan-line')).toBeNull();
+    expect(card.querySelector('.dns-scan-glare')).not.toBeNull();
+  });
+
+  it('repete o brilho automaticamente no card em teste, sem depender do mouse', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: !query.includes('prefers-reduced-motion'),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+
+    dns({
+      benchmarkStatus: 'loading',
+      benchmarks: new Map([resultado('1.1.1.1', 8), resultado('1.0.0.1', 8)]),
+    });
+
+    renderPage();
+
+    const glare = cardFor('Google').querySelector<HTMLElement>('.dns-scan-glare');
+    expect(glare).not.toBeNull();
+    const band = glare?.querySelector<HTMLElement>('span[style*="background"]');
+    expect(band).not.toBeNull();
+
+    const repouso = band?.style.transform ?? '';
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    expect(band?.style.transform).not.toBe(repouso);
+  });
+
+  it('usa o token de tema para o brilho da varredura', () => {
+    dns({
+      benchmarkStatus: 'loading',
+      benchmarks: new Map([resultado('1.1.1.1', 8), resultado('1.0.0.1', 8)]),
+    });
+
+    renderPage();
+
+    const glare = cardFor('Google').querySelector('.dns-scan-glare');
+    const band = glare?.querySelector<HTMLElement>('span[style*="background"]');
+    expect(band?.style.background).toContain('var(--color-primary)');
+    expect(band?.style.background).not.toMatch(/#[0-9a-f]{3,8}/i);
   });
 
   it('mostra o resultado no próprio card assim que o provedor é medido', () => {
