@@ -19,10 +19,7 @@ export function matchesEssential(
   );
 }
 
-export function filterEssentials(
-  items: EssentialListItem[],
-  query: string
-): EssentialListItem[] {
+export function filterEssentials(items: EssentialListItem[], query: string): EssentialListItem[] {
   if (!query.trim()) return items;
   return items.filter((item) => matchesEssential(item, query));
 }

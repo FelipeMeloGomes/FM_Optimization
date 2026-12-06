@@ -13,10 +13,9 @@ const B: Item = { id: 'b', name: 'B' };
 
 describe('useListSelection', () => {
   it('começa vazio, alterna, seleciona tudo e limpa', () => {
-    const { result } = renderHook(
-      ({ items }: { items: Item[] }) => useListSelection(items),
-      { initialProps: { items: [A, B] } }
-    );
+    const { result } = renderHook(({ items }: { items: Item[] }) => useListSelection(items), {
+      initialProps: { items: [A, B] },
+    });
 
     expect(result.current.selectedIds.size).toBe(0);
     expect(result.current.availableIds).toEqual(['a', 'b']);
