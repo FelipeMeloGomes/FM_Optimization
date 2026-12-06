@@ -1,12 +1,12 @@
 import { Clock, Cpu, HardDrive, MemoryStick, Monitor, Shield, ShieldAlert } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
-import { formatMemoryTotal } from '@/utils/format';
+import { formatMemoryTotal, formatUptimeCompact } from '@/utils/format';
 import { DashboardWidget } from '../components/DashboardWidget';
-import { HeroBanner, HeroDescription } from '../components/hero/HeroBanner';
-import { RouteIcon } from '../components/hero/RouteIcon';
+import { HeroBanner } from '../components/hero/HeroBanner';
+import { HeroBannerContent } from '../components/hero/HeroBannerContent';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { PageRefreshBar } from '../components/RefreshButton';
-import { Badge, Button, Skeleton } from '../components/ui';
+import { Badge, ErrorPanel, Skeleton } from '../components/ui';
 import { useHistoryContext } from '../contexts/HistoryContext';
 import { useScriptContext } from '../contexts/ScriptContext';
 import { useSystemContext } from '../contexts/SystemContext';
@@ -16,15 +16,6 @@ import { cn } from '../lib/utils';
 
 const OPTIMIZED_RATIO_THRESHOLD = 0.5;
 const DRIVE_MEDIA_TYPES = new Set(['SSD NVMe', 'SSD', 'HD']);
-
-function formatUptime(seconds: number): string {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h ${m}m`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
 
 function getCpuStatus(usage: number): 'good' | 'warning' | 'danger' {
   if (usage < 50) return 'good';
@@ -94,13 +85,13 @@ export default function DashboardPage() {
 
   if (state.status === 'error') {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20 text-muted-foreground">
-        <p className="text-sm">Erro ao carregar informações do sistema</p>
-        <p className="text-xs text-destructive">{state.error}</p>
-        <Button variant="outline" size="sm" onClick={refresh}>
-          Tentar novamente
-        </Button>
-      </div>
+      <ErrorPanel
+        title="Erro ao carregar informações do sistema"
+        message={state.error}
+        className="gap-2 text-muted-foreground"
+        icon={false}
+        onRetry={refresh}
+      />
     );
   }
 
@@ -130,18 +121,13 @@ export default function DashboardPage() {
     <div className="space-y-6">
       {/* Hero Section */}
       <HeroBanner {...HERO_ART['/']}>
-        <div className="relative p-6">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <RouteIcon path="/" />
-              <span className="text-xs font-semibold text-primary uppercase tracking-wider">
-                Painel do Sistema
-              </span>
-            </div>
-            <h2 className="text-xl font-bold text-foreground">{data.os.name}</h2>
-            <HeroDescription text={`Build ${data.os.build} · ${data.os.edition}`} />
-          </div>
-        </div>
+        <HeroBannerContent
+          badge="Painel do Sistema"
+          path="/"
+          title={data.os.name}
+          description={`Build ${data.os.build} · ${data.os.edition}`}
+          titleClassName="text-xl"
+        />
       </HeroBanner>
 
       <PageRefreshBar onRefresh={refresh} refreshing={refreshing}>
@@ -242,7 +228,9 @@ export default function DashboardPage() {
             <Clock className="size-4" />
             <span>
               Atividade:{' '}
-              <span className="font-medium text-foreground">{formatUptime(data.uptime)}</span>
+              <span className="font-medium text-foreground">
+                {formatUptimeCompact(data.uptime)}
+              </span>
             </span>
           </div>
         </div>

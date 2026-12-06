@@ -50,8 +50,8 @@ describe('ThemeSection', () => {
   it('monta o seletor de temas e o picker de cor', () => {
     render(<ThemeSection />);
 
-    expect(screen.getAllByRole('button')).toHaveLength(6 + 9);
-    expect(screen.getByLabelText('Tema Terminal (ativo)')).not.toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(3 + 9);
+    expect(screen.getByLabelText('Tema Dark (ativo)')).not.toBeNull();
     expect(screen.getByLabelText('Cor Ciano')).not.toBeNull();
     expect(screen.getByLabelText('Selecionar cor personalizada')).not.toBeNull();
   });
@@ -59,8 +59,8 @@ describe('ThemeSection', () => {
   it('persiste o tema e a cor escolhidos', () => {
     render(<ThemeSection />);
 
-    fireEvent.click(screen.getByLabelText('Tema Gotham Noir'));
-    expect(state.update).toHaveBeenCalledWith({ theme: 'batman' });
+    fireEvent.click(screen.getByLabelText('Automático'));
+    expect(state.update).toHaveBeenCalledWith({ theme: 'auto' });
 
     fireEvent.click(screen.getByLabelText('Cor Vermelho'));
     expect(state.update).toHaveBeenCalledWith({ accentColor: '#ef4444' });

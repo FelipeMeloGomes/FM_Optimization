@@ -7,6 +7,8 @@ import {
   type DisplayMonitor,
   type DisplaySettings,
 } from '../../shared/display-settings';
+import { isIntegerInRange } from '../utils/numeric';
+import { parsePowerShellJson } from '../utils/powershell-json';
 import { execPowerShell } from './powershell';
 
 type Executor = (script: string, timeout?: number) => Promise<string>;
@@ -113,16 +115,11 @@ if ($monitors.Count -eq 0) { throw 'Nenhum monitor ativo encontrado' }
 `;
 
 function validDimension(value: unknown, min: number): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= 16384;
+  return isIntegerInRange(value, min, 16384);
 }
 
 function validFrequency(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value >= DISPLAY_MIN_FREQUENCY &&
-    value <= DISPLAY_MAX_FREQUENCY
-  );
+  return isIntegerInRange(value, DISPLAY_MIN_FREQUENCY, DISPLAY_MAX_FREQUENCY);
 }
 
 /** Aceita apenas nomes no formato \\.\DISPLAYn, para não interpolhar texto na query. */
@@ -150,12 +147,7 @@ function parseMode(value: unknown): DisplayMode {
 }
 
 export function parseDisplaySettings(raw: string): DisplaySettings {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error('Não foi possível ler as configurações do monitor: resposta inválida');
-  }
+  const parsed = parsePowerShellJson(raw, { label: 'configurações do monitor' });
 
   if (typeof parsed !== 'object' || parsed === null) {
     throw new Error('Configurações do monitor inválidas');

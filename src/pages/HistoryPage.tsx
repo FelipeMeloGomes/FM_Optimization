@@ -10,12 +10,12 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import { EXIT_INTERRUPTED_SENTINEL } from '../../electron/shared/exit-codes';
-import { HeroBanner, HeroDescription } from '../components/hero/HeroBanner';
-import { RouteIcon } from '../components/hero/RouteIcon';
+import { HeroBanner } from '../components/hero/HeroBanner';
 import { PageSkeleton } from '../components/PageSkeleton';
 import {
   Badge,
   EmptyState,
+  ErrorPanel,
   Table,
   TableBody,
   TableCell,
@@ -23,21 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { VirtualTableSpacer } from '../components/VirtualSpacer';
 import { useHistoryContext } from '../contexts/HistoryContext';
 import { useVirtualRows } from '../hooks/use-virtual-rows';
 import { HERO_ART } from '../lib/hero-art';
-
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleString('pt-BR');
-}
-
-function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  return `${m}m ${s % 60}s`;
-}
+import { formatDateTime, formatElapsedMs } from '../utils/format';
 
 const HISTORY_ROW_HEIGHT = 57;
 
@@ -75,11 +65,11 @@ function HistoryRow({
       <TableCell className="text-muted-foreground">
         <div className="flex items-center gap-1.5">
           <Clock className="size-3" />
-          {formatDate(entry.startTime)}
+          {formatDateTime(entry.startTime)}
         </div>
       </TableCell>
       <TableCell className="text-muted-foreground">
-        {entry.wasCancelled ? '—' : formatDuration(entry.durationMs)}
+        {entry.wasCancelled ? '—' : formatElapsedMs(entry.durationMs)}
       </TableCell>
       <TableCell>
         {entry.wasCancelled && (
@@ -155,30 +145,25 @@ export default function HistoryPage() {
 
   if (state.status === 'error') {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20 text-muted-foreground">
-        <p className="text-sm">Erro ao carregar histórico</p>
-        <p className="text-xs text-destructive">{state.error}</p>
-      </div>
+      <ErrorPanel
+        title="Erro ao carregar histórico"
+        message={state.error}
+        className="gap-2 text-muted-foreground"
+        icon={false}
+      />
     );
   }
 
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
-      <HeroBanner {...HERO_ART['/history']}>
-        <div className="relative p-6">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <RouteIcon path="/history" />
-              <span className="text-xs font-semibold text-primary uppercase tracking-wider">
-                Histórico
-              </span>
-            </div>
-            <h2 className="text-lg font-bold text-foreground">Histórico de Execuções</h2>
-            <HeroDescription text="Acompanhe todas as execuções de tweaks realizadas no sistema." />
-          </div>
-        </div>
-      </HeroBanner>
+      <HeroBanner
+        {...HERO_ART['/history']}
+        badge="Histórico"
+        path="/history"
+        title="Histórico de Execuções"
+        description="Acompanhe todas as execuções de tweaks realizadas no sistema."
+      />
 
       {/* Stats Cards */}
       {stats && stats.total > 0 && (
@@ -252,11 +237,7 @@ export default function HistoryPage() {
                 </TableRow>
               </TableHeader>
               <TableBody ref={listRef}>
-                {paddingTop > 0 && (
-                  <tr style={{ height: paddingTop }}>
-                    <td colSpan={5} />
-                  </tr>
-                )}
+                {paddingTop > 0 && <VirtualTableSpacer height={paddingTop} colSpan={5} />}
                 {virtualItems.map((virtualRow) => {
                   const entry = history[virtualRow.index];
                   return (
@@ -268,11 +249,7 @@ export default function HistoryPage() {
                     />
                   );
                 })}
-                {paddingBottom > 0 && (
-                  <tr style={{ height: paddingBottom }}>
-                    <td colSpan={5} />
-                  </tr>
-                )}
+                {paddingBottom > 0 && <VirtualTableSpacer height={paddingBottom} colSpan={5} />}
               </TableBody>
             </Table>
           </div>

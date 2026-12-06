@@ -32,15 +32,14 @@ const ELLIPSIS_IN_STRING = /['"`][^'"`\n]*\.\.\.[^'"`\n]*['"`]/;
 
 const css = readFileSync(fileURLToPath(new URL('./globals.css', import.meta.url)), 'utf8');
 
-const THEME_BLOCKS = [
-  '@theme {',
-  ':root {',
-  ':root.dark {',
-  ':root.midnight {',
-  ':root.amber {',
-  ':root.emerald {',
-  ':root.batman {',
-];
+const THEME_BLOCKS = ['@theme {', ':root {', ':root.dark {'];
+
+function themeBlock(selector: string): string {
+  const start = css.indexOf(selector);
+  expect(start, `bloco ${selector} não encontrado`).toBeGreaterThan(-1);
+  const next = css.indexOf('\n}', start);
+  return css.slice(start, next);
+}
 
 describe('tokens semânticos dos temas', () => {
   it.each([
@@ -65,17 +64,36 @@ describe('tokens semânticos dos temas', () => {
     }
   );
 
-  it('ativa utilities dark: para todos os temas escuros', () => {
-    const directive = css.match(/@custom-variant dark \(([^)]*)\)/)?.[1] ?? '';
-    for (const theme of ['dark', 'midnight', 'amber', 'emerald', 'batman']) {
-      expect(directive).toContain(`.${theme}`);
+  it('ativa utilities dark: somente no Tema Dark', () => {
+    const directive = css.match(/@custom-variant dark \((.*)\)/)?.[1] ?? '';
+    expect(directive).toBe('&:is(.dark *)');
+  });
+
+  it('não mantém seletores dos temas removidos', () => {
+    for (const theme of ['midnight', 'amber', 'emerald', 'batman']) {
+      expect(css).not.toContain(`:root.${theme}`);
     }
   });
 
-  it('declara color-scheme: light no tema Paper', () => {
-    const start = css.indexOf(':root {');
-    const next = css.indexOf('\n}', start);
-    expect(css.slice(start, next)).toContain('color-scheme: light');
+  it('declara color-scheme: light no Glass Liquid', () => {
+    expect(themeBlock(':root {')).toContain('color-scheme: light');
+  });
+
+  it('usa o vidro translúcido do Galdino no tema claro', () => {
+    const light = themeBlock(':root {');
+
+    expect(light).toMatch(/--color-card: rgba\(255, 255, 255, 0\.[0-4]\d?\)/);
+    expect(light).toContain('--glass-background-image:');
+    expect(light).toContain('radial-gradient');
+    expect(light).toContain('--glass-rim:');
+    expect(light).toContain('--glass-highlight:');
+    expect(css).toContain('background-image: var(--glass-background-image)');
+  });
+
+  it('dá borda e brilho de vidro aos cards e à sidebar no tema claro', () => {
+    expect(css).toContain(':root:not(.dark) .bg-card');
+    expect(css).toContain(':root:not(.dark) .bg-sidebar-background');
+    expect(css).toContain('inset 1px 1px 0 var(--glass-highlight)');
   });
 
   it('respeita prefers-reduced-motion', () => {

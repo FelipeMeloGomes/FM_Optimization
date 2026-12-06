@@ -228,7 +228,7 @@ export interface RestorePointEntry {
 }
 
 export interface AppSettings {
-  theme: 'light' | 'dark' | 'midnight' | 'amber' | 'emerald' | 'batman';
+  theme: 'light' | 'dark' | 'auto';
   accentColor: string;
   confirmOnExecute: boolean;
   autoRestorePoint: boolean;

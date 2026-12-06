@@ -1,31 +1,26 @@
-import { Loader2, Lock, Package, PackageX, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { Lock, Package, PackageX, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppxPackageInfo } from '../../electron/shared/ipc-types';
 import { ConfirmRemoveAppsDialog } from '../components/ConfirmRemoveAppsDialog';
 import { showEnhancedToast } from '../components/EnhancedToast';
-import { HeroBanner, HeroDescription } from '../components/hero/HeroBanner';
-import { RouteIcon } from '../components/hero/RouteIcon';
+import { HeroBanner } from '../components/hero/HeroBanner';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { PageRefreshBar } from '../components/RefreshButton';
-import { Button, Input, Tabs } from '../components/ui';
+import { AdminNotice, AsyncButton, Button, ErrorPanel, SearchInput, Tabs } from '../components/ui';
+import { VirtualSpacer } from '../components/VirtualSpacer';
 import { useSettingsContext } from '../contexts/SettingsContext';
+import { useAdminStatus } from '../hooks/use-admin-status';
 import { useAppxInventory } from '../hooks/use-appx-inventory';
 import { useVirtualRows } from '../hooks/use-virtual-rows';
 import { HERO_ART } from '../lib/hero-art';
 import { cn } from '../lib/utils';
+import { plural } from '../utils/format';
 
 const APP_ROW_HEIGHT = 69;
 
 type TabId = 'all' | 'recommended' | 'protected';
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
-}
-
-function plural(count: number, singular: string, pluralForm: string): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
-}
+import { toErrorMessage } from '../../electron/shared/errors';
 
 function matchesQuery(app: AppxPackageInfo, query: string): boolean {
   if (query === '') return true;
@@ -63,10 +58,12 @@ export default function DebloatPage() {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [elevating, setElevating] = useState(false);
 
   const packages = inventory?.packages ?? [];
-  const isAdmin = inventory?.elevated ?? false;
+  const { isAdmin, elevating, relaunchAsAdmin } = useAdminStatus({
+    soundEnabled: settings.soundEnabled,
+    externalIsAdmin: inventory?.elevated ?? false,
+  });
 
   // Uma nova varredura pode remover um app da lista: não deixe uma seleção
   // órfã habilitar o botão de remover.
@@ -169,7 +166,7 @@ export default function DebloatPage() {
         showEnhancedToast({
           type: 'error',
           title: 'Falha ao remover apps',
-          description: errorMessage(e),
+          description: toErrorMessage(e),
           duration: 'long',
           sound: settings.soundEnabled,
         });
@@ -190,39 +187,20 @@ export default function DebloatPage() {
     void runRemove(families);
   }, [selectedApps, removing, isAdmin, settings.confirmOnExecute, runRemove]);
 
-  const relaunchAsAdmin = useCallback(async () => {
-    setElevating(true);
-    try {
-      await window.electronAPI.elevateApp(undefined, undefined, undefined, true);
-    } catch (e) {
-      showEnhancedToast({
-        type: 'error',
-        title: 'Não foi possível reiniciar como admin',
-        description: errorMessage(e),
-        duration: 'long',
-        sound: settings.soundEnabled,
-      });
-    } finally {
-      setElevating(false);
-    }
-  }, [settings.soundEnabled]);
-
   if (loading) {
     return <PageSkeleton layout="list" count={7} label="Carregando aplicativos…" />;
   }
 
   if (error && packages.length === 0) {
     return (
-      <div
-        className="flex flex-col items-center justify-center gap-2 py-20 text-muted-foreground"
-        role="alert"
-      >
-        <p className="text-sm">Erro ao carregar o inventário de apps</p>
-        <p className="text-xs text-destructive">{error}</p>
-        <Button variant="outline" size="sm" onClick={() => void refresh()}>
-          Tentar de novo
-        </Button>
-      </div>
+      <ErrorPanel
+        title="Erro ao carregar o inventário de apps"
+        message={error}
+        className="gap-2 text-muted-foreground"
+        icon={false}
+        retryLabel="Tentar de novo"
+        onRetry={() => void refresh()}
+      />
     );
   }
 
@@ -235,20 +213,13 @@ export default function DebloatPage() {
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
-      <HeroBanner {...HERO_ART['/debloat']}>
-        <div className="relative p-6">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <RouteIcon path="/debloat" />
-              <span className="text-xs font-semibold text-primary uppercase tracking-wider">
-                Debloat
-              </span>
-            </div>
-            <h2 className="text-lg font-bold text-foreground">Debloat de apps do Windows</h2>
-            <HeroDescription text="Inventário dos apps Appx instalados e provisionados. A aba Todos mostra o que pode ser removido; apps de sistema, frameworks e componentes com nome GUID ficam na aba Protegidos." />
-          </div>
-        </div>
-      </HeroBanner>
+      <HeroBanner
+        {...HERO_ART['/debloat']}
+        badge="Debloat"
+        path="/debloat"
+        title="Debloat de apps do Windows"
+        description="Inventário dos apps Appx instalados e provisionados. A aba Todos mostra o que pode ser removido; apps de sistema, frameworks e componentes com nome GUID ficam na aba Protegidos."
+      />
 
       <PageRefreshBar
         onRefresh={() => void refresh()}
@@ -258,54 +229,44 @@ export default function DebloatPage() {
       />
 
       {error && packages.length > 0 && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2"
-        >
-          <p className="flex-1 text-xs text-destructive">
-            Não foi possível atualizar o inventário: {error}
-          </p>
-          <Button variant="ghost" size="sm" onClick={() => void refresh()}>
-            Tentar de novo
-          </Button>
-        </div>
+        <ErrorPanel
+          variant="inline"
+          title="Não foi possível atualizar o inventário"
+          message={error}
+          messageSeparator=": "
+          className="flex-wrap px-3 py-2"
+          titleClassName="text-xs"
+          messageClassName="text-xs"
+          icon={false}
+          retryLabel="Tentar de novo"
+          retryVariant="ghost"
+          onRetry={() => void refresh()}
+        />
       )}
 
       {!isAdmin && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/20 bg-warning/5 px-4 py-3">
-          <Lock className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <p className="flex-1 text-xs text-warning">
-            Remover apps precisa de administrador. O inventário continua visível para consulta.
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void relaunchAsAdmin()}
-            disabled={elevating}
-            className="gap-1.5"
-          >
-            <ShieldCheck className="size-3.5" aria-hidden="true" />
-            Reiniciar como admin
-          </Button>
-        </div>
+        <AdminNotice
+          compact
+          icon={<Lock className="size-4 shrink-0 text-warning" aria-hidden="true" />}
+          message={
+            <p className="flex-1 text-xs text-warning">
+              Remover apps precisa de administrador. O inventário continua visível para consulta.
+            </p>
+          }
+          relaunching={elevating}
+          onRelaunch={() => void relaunchAsAdmin()}
+        />
       )}
 
       <section aria-label="Apps do Windows" className="space-y-3">
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-xs">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              aria-label="Buscar apps"
-              placeholder="Buscar por nome ou pacote…"
-              className="pl-9"
-            />
-          </div>
+          <SearchInput
+            ariaLabel="Buscar apps"
+            wrapperClassName="w-full sm:max-w-xs"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar por nome ou pacote…"
+          />
           <Tabs
             ariaLabel="Categorias de aplicativos"
             items={tabs}
@@ -326,24 +287,17 @@ export default function DebloatPage() {
                 : plural(selected.size, 'selecionado', 'selecionados')}
             </span>
           </div>
-          <Button
+          <AsyncButton
             size="sm"
             onClick={requestRemove}
-            disabled={selectedApps.length === 0 || removing || !isAdmin}
+            disabled={selectedApps.length === 0 || !isAdmin}
+            loading={removing}
+            loadingLabel="Removendo…"
             className="gap-1.5"
           >
-            {removing ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                Removendo…
-              </>
-            ) : (
-              <>
-                <PackageX className="size-3.5" aria-hidden="true" />
-                Remover selecionados
-              </>
-            )}
-          </Button>
+            <PackageX className="size-3.5" aria-hidden="true" />
+            Remover selecionados
+          </AsyncButton>
         </div>
 
         {visible.length === 0 ? (
@@ -358,13 +312,7 @@ export default function DebloatPage() {
             data-testid="apps-list"
             className="relative overflow-hidden rounded-xl border border-border bg-card"
           >
-            {paddingTop > 0 && (
-              <div
-                data-testid="virtual-spacer-top"
-                style={{ height: paddingTop }}
-                aria-hidden="true"
-              />
-            )}
+            {paddingTop > 0 && <VirtualSpacer height={paddingTop} testId="virtual-spacer-top" />}
             <ul ref={listRef} className="divide-y divide-border">
               {virtualItems.map((virtualRow) => {
                 const app = visible[virtualRow.index];
@@ -460,11 +408,7 @@ export default function DebloatPage() {
               })}
             </ul>
             {paddingBottom > 0 && (
-              <div
-                data-testid="virtual-spacer-bottom"
-                style={{ height: paddingBottom }}
-                aria-hidden="true"
-              />
+              <VirtualSpacer height={paddingBottom} testId="virtual-spacer-bottom" />
             )}
           </div>
         )}

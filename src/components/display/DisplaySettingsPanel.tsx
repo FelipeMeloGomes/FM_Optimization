@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import type { DisplayMode, DisplayMonitor } from '../../../electron/shared/display-settings';
 import { useDisplaySettings } from '../../hooks/use-display-settings';
 import { PageSkeleton } from '../PageSkeleton';
-import { AnimatedNumber, Button, SettingsPreviewLayout } from '../ui';
+import { SettingsApplyFooter } from '../settings/SettingsApplyFooter';
+import { SettingsPanelShell } from '../settings/SettingsPanelShell';
+import { AnimatedNumber, ErrorPanel, SettingsPreviewLayout } from '../ui';
 
 function resolutionKey(mode: DisplayMode): string {
   return `${mode.width}x${mode.height}`;
@@ -85,20 +87,14 @@ function MonitorCard({
           </div>
         }
         footer={
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={!isDirty} onClick={onApply}>
-                Aplicar
-              </Button>
-              <Button size="sm" variant="ghost" disabled={!isDirty} onClick={onDiscard}>
-                Cancelar alterações
-              </Button>
-            </div>
-            {applied && <p className="mt-2 text-xs text-primary">Ajustes aplicados</p>}
-            {error && (
-              <p className="mt-2 text-xs text-destructive">Não foi possível aplicar: {error}</p>
-            )}
-          </>
+          <SettingsApplyFooter
+            isDirty={isDirty}
+            applied={applied}
+            applyError={error}
+            applyErrorTitle="Não foi possível aplicar"
+            onApply={onApply}
+            onDiscard={onDiscard}
+          />
         }
       >
         <div className="flex flex-col gap-4">
@@ -158,12 +154,15 @@ export function DisplaySettingsPanel() {
 
   if (state.status === 'error') {
     return (
-      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
-        <p className="text-sm font-semibold text-destructive">
-          Erro ao carregar ajustes do monitor
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">{state.error}</p>
-      </div>
+      <ErrorPanel
+        variant="card"
+        title="Erro ao carregar ajustes do monitor"
+        message={state.error}
+        className="gap-0 border-destructive/30 bg-destructive/5 p-5"
+        titleClassName="text-sm font-semibold text-destructive"
+        messageClassName="mt-1 text-xs text-muted-foreground"
+        icon={false}
+      />
     );
   }
 
@@ -172,14 +171,11 @@ export function DisplaySettingsPanel() {
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-foreground">Ajustes do Windows</h3>
-        <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">
-          Por monitor
-        </span>
-      </div>
-
+    <SettingsPanelShell
+      badge="Por monitor"
+      className="gap-4"
+      note="A mudança pode desligar a tela por alguns segundos"
+    >
       <div className="flex flex-col gap-4">
         {monitors.map((monitor) => {
           const draft = drafts[monitor.deviceName];
@@ -199,10 +195,6 @@ export function DisplaySettingsPanel() {
           );
         })}
       </div>
-
-      <p className="text-[10px] text-muted-foreground">
-        A mudança pode desligar a tela por alguns segundos
-      </p>
-    </section>
+    </SettingsPanelShell>
   );
 }

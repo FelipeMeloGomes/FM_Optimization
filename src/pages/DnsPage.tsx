@@ -1,9 +1,9 @@
 import { AlertCircle, ArrowDown, Check, Loader2, Settings, Trophy, Wifi, Zap } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
-import { HeroBanner, HeroDescription } from '../components/hero/HeroBanner';
-import { RouteIcon } from '../components/hero/RouteIcon';
+import { HeroBanner } from '../components/hero/HeroBanner';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { PageRefreshBar } from '../components/RefreshButton';
+import GlareHover from '../components/react-bits/GlareHover';
 import { Badge, Button, Card, CardContent } from '../components/ui';
 import { DnsProvider, useDnsContext } from '../contexts/DnsContext';
 import { DNS_PROVIDERS } from '../lib/dns-providers';
@@ -43,22 +43,13 @@ export default function DnsPage() {
 
 function DnsHero() {
   return (
-    <HeroBanner {...HERO_ART['/dns']}>
-      <div className="relative p-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="mb-2 flex items-center gap-2">
-              <RouteIcon path="/dns" />
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                Rede
-              </span>
-            </div>
-            <h2 className="text-lg font-bold text-foreground">DNS</h2>
-            <HeroDescription text="Configure seu DNS para melhor velocidade e privacidade" />
-          </div>
-        </div>
-      </div>
-    </HeroBanner>
+    <HeroBanner
+      {...HERO_ART['/dns']}
+      badge="Rede"
+      path="/dns"
+      title="DNS"
+      description="Configure seu DNS para melhor velocidade e privacidade"
+    />
   );
 }
 
@@ -172,10 +163,6 @@ function DnsPageContent() {
   return (
     <div className="space-y-6">
       <style>{`
-        @keyframes dns-sweep {
-          from { transform: translateX(-110%); }
-          to   { transform: translateX(320%); }
-        }
         @keyframes dns-result-pop {
           from { opacity: 0; transform: scale(0.86); }
           to   { opacity: 1; transform: scale(1); }
@@ -184,13 +171,12 @@ function DnsPageContent() {
           0%, 80%, 100% { opacity: 0.2; transform: translateY(0); }
           40%           { opacity: 1; transform: translateY(-2px); }
         }
-        .dns-scan-line { animation: dns-sweep 1.25s linear infinite; }
         .dns-result-in { animation: dns-result-pop 320ms cubic-bezier(0.16, 1, 0.3, 1) both; }
         .dns-dot-1 { animation: dns-dot 1.05s ease-in-out infinite; }
         .dns-dot-2 { animation: dns-dot 1.05s ease-in-out 150ms infinite; }
         .dns-dot-3 { animation: dns-dot 1.05s ease-in-out 300ms infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .dns-scan-line, .dns-result-in,
+          .dns-result-in,
           .dns-dot-1, .dns-dot-2, .dns-dot-3 { animation: none; }
         }
       `}</style>
@@ -369,10 +355,25 @@ function DnsPageContent() {
               )}
             >
               {testing && (
-                <span
+                <div
                   aria-hidden="true"
-                  className="dns-scan-line pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-primary/10 to-primary/25 shadow-[2px_0_12px_var(--color-selection)]"
-                />
+                  className="dns-scan-glare pointer-events-none absolute inset-0 rounded-[inherit]"
+                >
+                  <GlareHover
+                    width="100%"
+                    height="100%"
+                    borderRadius="inherit"
+                    borderColor="transparent"
+                    background="transparent"
+                    glareColor="var(--color-primary)"
+                    glareOpacity={0.28}
+                    variant="streak"
+                    mode="loop"
+                    interval={1.6}
+                    transitionDuration={1100}
+                    rimGlint={false}
+                  />
+                </div>
               )}
               <CardContent className="p-3">
                 <div className="flex items-center gap-3">

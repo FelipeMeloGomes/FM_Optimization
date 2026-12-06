@@ -10,14 +10,21 @@ import {
 } from 'react';
 import type { AppSettings } from '../../electron/shared/ipc-types';
 import { formatHsl, readableForeground } from '../lib/color-contrast';
-import { getThemeById, THEMES } from '../lib/theme-config';
+import { resolveTheme, type ThemeId } from '../lib/theme-config';
 
 interface SettingsContextValue {
   settings: AppSettings;
+  resolvedTheme: ThemeId;
   update: (partial: Partial<AppSettings>) => void;
   loading: boolean;
   exportData: () => Promise<void>;
   importData: (file: File) => Promise<void>;
+}
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+function prefersDark(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.(DARK_QUERY).matches === true;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -85,8 +92,10 @@ function hexToHsl(hex: string): { h: number; s: number; l: number } {
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT);
   const [loading, setLoading] = useState(true);
+  const [systemDark, setSystemDark] = useState(prefersDark);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const resolvedTheme = resolveTheme(settings.theme, systemDark);
 
   useEffect(() => {
     window.electronAPI
@@ -96,16 +105,25 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
+  // O tema Automático acompanha a preferência escura do Windows em tempo real.
+  useEffect(() => {
+    const media = window.matchMedia?.(DARK_QUERY);
+    if (!media) return;
+
+    setSystemDark(media.matches);
+    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
   // Apply theme class
   useEffect(() => {
     const root = document.documentElement;
-    const darkClassNames = THEMES.filter((t) => t.isDark).map((t) => t.id);
-    root.classList.remove(...darkClassNames);
-    const theme = getThemeById(settings.theme);
-    if (theme.isDark) {
-      root.classList.add(settings.theme);
+    root.classList.remove('dark');
+    if (resolvedTheme === 'dark') {
+      root.classList.add('dark');
     }
-  }, [settings.theme]);
+  }, [resolvedTheme]);
 
   // Apply accent color as CSS variables — full palette derivation
   useEffect(() => {
@@ -178,8 +196,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const contextValue = useMemo(
-    () => ({ settings, update, loading, exportData, importData }),
-    [settings, update, loading, exportData, importData]
+    () => ({ settings, resolvedTheme, update, loading, exportData, importData }),
+    [settings, resolvedTheme, update, loading, exportData, importData]
   );
 
   return <SettingsContext.Provider value={contextValue}>{children}</SettingsContext.Provider>;

@@ -1,7 +1,8 @@
+import { Droplet, Monitor } from 'lucide-react';
 import { useSettingsContext } from '../contexts/SettingsContext';
 import { THEMES } from '../lib/theme-config';
 
-// Custom bat SVG icon for Gotham Noir theme
+// Ícone de morcego do Tema Dark
 function BatIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -22,7 +23,9 @@ function BatIcon({ className }: { className?: string }) {
 
 // Map theme IDs to their icons
 const THEME_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  batman: BatIcon,
+  light: Droplet,
+  dark: BatIcon,
+  auto: Monitor,
 };
 
 export function ThemeSelector() {
@@ -37,7 +40,7 @@ export function ThemeSelector() {
           <button
             key={theme.id}
             type="button"
-            aria-label={`Tema ${theme.name}${isActive ? ' (ativo)' : ''}`}
+            aria-label={`${theme.name}${isActive ? ' (ativo)' : ''}`}
             onClick={() => update({ theme: theme.id })}
             className={`relative rounded-xl border-2 p-3 transition-[border-color,box-shadow,transform] duration-200 ${
               isActive
@@ -48,7 +51,7 @@ export function ThemeSelector() {
             {/* Preview mockup */}
             <div
               className="mb-2 space-y-1.5 rounded-lg p-2"
-              style={{ backgroundColor: theme.preview.bg }}
+              style={{ background: theme.preview.bg }}
             >
               {/* Mini header */}
               <div className="flex items-center gap-1">

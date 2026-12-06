@@ -157,6 +157,21 @@ describe('SettingsSchema cpuVendorOverride', () => {
   });
 });
 
+describe('SettingsSchema tema', () => {
+  it('preserva o tema Automático no save-settings', () => {
+    const result = validateIpcInput('save-settings', { theme: 'auto' });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).toMatchObject({ theme: 'auto' });
+    }
+  });
+
+  it.each(['midnight', 'amber', 'emerald', 'batman'])('rejeita o tema removido %s', (theme) => {
+    expect(SettingsSchema.safeParse({ theme }).success).toBe(false);
+  });
+});
+
 describe('SettingsSchema powerSaveMode', () => {
   it('defaults to enabled', () => {
     expect(SettingsSchema.parse({}).powerSaveMode).toBe(true);

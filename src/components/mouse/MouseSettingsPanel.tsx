@@ -7,7 +7,9 @@ import {
 } from '../../../electron/shared/mouse-settings';
 import { useMouseSettings } from '../../hooks/use-mouse-settings';
 import { PageSkeleton } from '../PageSkeleton';
-import { AnimatedNumber, Button, SettingsPreviewLayout, Switch } from '../ui';
+import { SettingsApplyFooter } from '../settings/SettingsApplyFooter';
+import { SettingsPanelShell } from '../settings/SettingsPanelShell';
+import { AnimatedNumber, ErrorPanel, SettingsPreviewLayout, Switch } from '../ui';
 import { MouseTrailPreview } from './MouseTrailPreview';
 
 export function MouseSettingsPanel() {
@@ -16,10 +18,15 @@ export function MouseSettingsPanel() {
 
   if (state.status === 'error') {
     return (
-      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
-        <p className="text-sm font-semibold text-destructive">Erro ao carregar ajustes do mouse</p>
-        <p className="mt-1 text-xs text-muted-foreground">{state.error}</p>
-      </div>
+      <ErrorPanel
+        variant="card"
+        title="Erro ao carregar ajustes do mouse"
+        message={state.error}
+        className="gap-0 border-destructive/30 bg-destructive/5 p-5"
+        titleClassName="text-sm font-semibold text-destructive"
+        messageClassName="mt-1 text-xs text-muted-foreground"
+        icon={false}
+      />
     );
   }
 
@@ -28,14 +35,7 @@ export function MouseSettingsPanel() {
   }
 
   return (
-    <section className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-foreground">Ajustes do Windows</h3>
-        <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">
-          tempo real
-        </span>
-      </div>
-
+    <SettingsPanelShell badge="tempo real">
       <SettingsPreviewLayout
         preview={
           <MouseTrailPreview
@@ -44,32 +44,15 @@ export function MouseSettingsPanel() {
           />
         }
         footer={
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={!isDirty} onClick={() => void apply()}>
-                Aplicar
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => void apply(DEFAULT_MOUSE_SETTINGS)}
-              >
-                Restaurar padrão
-              </Button>
-              <Button size="sm" variant="ghost" disabled={!isDirty} onClick={discard}>
-                Cancelar alterações
-              </Button>
-              <Button size="sm" variant="ghost" onClick={reset}>
-                Preencher com padrões
-              </Button>
-            </div>
-            {appliedAt && <p className="mt-2 text-xs text-primary">Ajustes aplicados</p>}
-            {applyError && (
-              <p className="mt-2 text-xs text-destructive">
-                Não foi possível aplicar os ajustes: {applyError}
-              </p>
-            )}
-          </>
+          <SettingsApplyFooter
+            isDirty={isDirty}
+            appliedAt={appliedAt}
+            applyError={applyError}
+            onApply={() => void apply()}
+            onRestoreDefault={() => void apply(DEFAULT_MOUSE_SETTINGS)}
+            onDiscard={discard}
+            onFillDefaults={reset}
+          />
         }
       >
         <div className="flex flex-col gap-4">
@@ -133,6 +116,6 @@ export function MouseSettingsPanel() {
           </div>
         </div>
       </SettingsPreviewLayout>
-    </section>
+    </SettingsPanelShell>
   );
 }

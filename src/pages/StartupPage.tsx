@@ -6,9 +6,7 @@ import {
   Power,
   RefreshCw,
   Rocket,
-  Search,
   Server,
-  ShieldAlert,
   ShieldCheck,
   Square,
 } from 'lucide-react';
@@ -19,11 +17,12 @@ import type {
   StartupAppSource,
   StartupServiceEntry,
 } from '../../electron/shared/ipc-types';
-import { HeroBanner, HeroDescription } from '../components/hero/HeroBanner';
-import { RouteIcon } from '../components/hero/RouteIcon';
+import { HeroBanner } from '../components/hero/HeroBanner';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { PageRefreshBar } from '../components/RefreshButton';
 import {
+  AdminNotice,
+  AsyncButton,
   Badge,
   Button,
   Dialog,
@@ -33,7 +32,8 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
-  Input,
+  ErrorPanel,
+  SearchInput,
   Switch,
   Table,
   TableBody,
@@ -43,6 +43,7 @@ import {
   TableRow,
   Tabs,
 } from '../components/ui';
+import { VirtualTableSpacer } from '../components/VirtualSpacer';
 import { useStartup } from '../hooks/use-startup';
 import { useVirtualRows } from '../hooks/use-virtual-rows';
 import { HERO_ART } from '../lib/hero-art';
@@ -172,15 +173,16 @@ export default function StartupPage() {
 
   if (state.status === 'error') {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20 text-center text-muted-foreground">
-        <AlertTriangle className="size-8 text-warning" />
-        <p className="text-sm">Erro ao ler a inicialização do Windows</p>
-        <p className="max-w-md text-xs text-destructive">{state.error}</p>
-        <Button variant="outline" size="sm" onClick={reload} className="mt-2 gap-1.5">
-          <RefreshCw className="size-3.5" />
-          Tentar novamente
-        </Button>
-      </div>
+      <ErrorPanel
+        title="Erro ao ler a inicialização do Windows"
+        message={state.error}
+        className="gap-2 text-muted-foreground"
+        icon={<AlertTriangle className="size-8 text-warning" />}
+        messageClassName="max-w-md"
+        retryClassName="mt-2 gap-1.5"
+        retryIcon={<RefreshCw className="size-3.5" />}
+        onRetry={reload}
+      />
     );
   }
 
@@ -236,37 +238,31 @@ export default function StartupPage() {
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
-      <HeroBanner {...HERO_ART['/inicializacao']}>
-        <div className="relative p-6">
-          <div className="flex items-center gap-2 mb-2">
-            <RouteIcon path="/inicializacao" />
-            <span className="text-xs font-semibold text-primary uppercase tracking-wider">
-              Inicialização
-            </span>
-          </div>
-          <h2 className="text-lg font-bold text-foreground">Controle o que abre com o Windows</h2>
-          <HeroDescription text="Aplicativos, tarefas agendadas e serviços que iniciam junto com o sistema. Tudo é reversível: nada é desinstalado, e cada item pode voltar ao estado anterior." />
-        </div>
-      </HeroBanner>
+      <HeroBanner
+        {...HERO_ART['/inicializacao']}
+        badge="Inicialização"
+        path="/inicializacao"
+        title="Controle o que abre com o Windows"
+        description="Aplicativos, tarefas agendadas e serviços que iniciam junto com o sistema. Tudo é reversível: nada é desinstalado, e cada item pode voltar ao estado anterior."
+      />
 
       <PageRefreshBar onRefresh={reload} />
 
       {/* Admin notice */}
       {!data.isAdmin && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/20 bg-warning/5 p-4">
-          <ShieldAlert className="size-5 shrink-0 text-warning" />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-warning">Sem permissão de administrador</p>
-            <p className="text-xs text-muted-foreground">
-              Itens do sistema (HKLM, pastas de todos os usuários, tarefas e serviços) aparecem, mas
-              não podem ser alterados. Reinicie o app elevado para controlá-los.
-            </p>
-          </div>
-          <Button variant="outline" size="sm" onClick={elevate} className="gap-1.5">
-            <ShieldCheck className="size-3.5" />
-            Reiniciar como admin
-          </Button>
-        </div>
+        <AdminNotice
+          relaunchVariant="outline"
+          message={
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-warning">Sem permissão de administrador</p>
+              <p className="text-xs text-muted-foreground">
+                Itens do sistema (HKLM, pastas de todos os usuários, tarefas e serviços) aparecem,
+                mas não podem ser alterados. Reinicie o app elevado para controlá-los.
+              </p>
+            </div>
+          }
+          onRelaunch={elevate}
+        />
       )}
 
       {/* Tabs + filters */}
@@ -282,16 +278,15 @@ export default function StartupPage() {
           }}
         />
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-          <div className="relative w-full sm:w-56">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar…"
-              className="h-9 w-full pl-8"
-              aria-label="Buscar na lista"
-            />
-          </div>
+          <SearchInput
+            ariaLabel="Buscar na lista"
+            type="text"
+            compact
+            wrapperClassName="w-full sm:w-56"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar…"
+          />
           <Button
             variant={onlyEnabled ? 'default' : 'outline'}
             size="sm"
@@ -329,9 +324,7 @@ export default function StartupPage() {
               </TableHeader>
               <TableBody ref={appsListRef}>
                 {appsV.paddingTop > 0 && (
-                  <tr style={{ height: appsV.paddingTop }}>
-                    <td colSpan={4} />
-                  </tr>
+                  <VirtualTableSpacer height={appsV.paddingTop} colSpan={4} />
                 )}
                 {appsV.virtualItems.map((virtualRow) => {
                   const app = apps[virtualRow.index];
@@ -400,9 +393,7 @@ export default function StartupPage() {
                   );
                 })}
                 {appsV.paddingBottom > 0 && (
-                  <tr style={{ height: appsV.paddingBottom }}>
-                    <td colSpan={4} />
-                  </tr>
+                  <VirtualTableSpacer height={appsV.paddingBottom} colSpan={4} />
                 )}
               </TableBody>
             </Table>
@@ -435,9 +426,7 @@ export default function StartupPage() {
               </TableHeader>
               <TableBody ref={tasksListRef}>
                 {tasksV.paddingTop > 0 && (
-                  <tr style={{ height: tasksV.paddingTop }}>
-                    <td colSpan={4} />
-                  </tr>
+                  <VirtualTableSpacer height={tasksV.paddingTop} colSpan={4} />
                 )}
                 {tasksV.virtualItems.map((virtualRow) => {
                   const task = tasks[virtualRow.index];
@@ -513,9 +502,7 @@ export default function StartupPage() {
                   );
                 })}
                 {tasksV.paddingBottom > 0 && (
-                  <tr style={{ height: tasksV.paddingBottom }}>
-                    <td colSpan={4} />
-                  </tr>
+                  <VirtualTableSpacer height={tasksV.paddingBottom} colSpan={4} />
                 )}
               </TableBody>
             </Table>
@@ -549,9 +536,7 @@ export default function StartupPage() {
               </TableHeader>
               <TableBody ref={servicesListRef}>
                 {servicesV.paddingTop > 0 && (
-                  <tr style={{ height: servicesV.paddingTop }}>
-                    <td colSpan={5} />
-                  </tr>
+                  <VirtualTableSpacer height={servicesV.paddingTop} colSpan={5} />
                 )}
                 {servicesV.virtualItems.map((virtualRow) => {
                   const service = services[virtualRow.index];
@@ -642,36 +627,30 @@ export default function StartupPage() {
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
+                        <AsyncButton
                           variant="ghost"
                           size="sm"
                           disabled={
-                            service.protected ||
-                            !data.isAdmin ||
-                            service.state !== 'Running' ||
-                            busy[service.id] === true
+                            service.protected || !data.isAdmin || service.state !== 'Running'
+                          }
+                          loading={busy[service.id] === true}
+                          loadingLabel="Carregando…"
+                          busyIcon={
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                           }
                           onClick={() => setPending({ type: 'stop-service', entry: service })}
                           className="gap-1.5"
                           title="Parar agora"
                         >
-                          {busy[service.id] ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : (
-                            <Square className="size-3.5 shrink-0" />
-                          )}
-                          <span className="hidden sm:inline">
-                            {busy[service.id] ? 'Carregando…' : 'Parar'}
-                          </span>
-                        </Button>
+                          <Square className="size-3.5 shrink-0" />
+                          <span className="hidden sm:inline">Parar</span>
+                        </AsyncButton>
                       </TableCell>
                     </TableRow>
                   );
                 })}
                 {servicesV.paddingBottom > 0 && (
-                  <tr style={{ height: servicesV.paddingBottom }}>
-                    <td colSpan={5} />
-                  </tr>
+                  <VirtualTableSpacer height={servicesV.paddingBottom} colSpan={5} />
                 )}
               </TableBody>
             </Table>
@@ -699,26 +678,23 @@ export default function StartupPage() {
             <Button variant="outline" size="sm" onClick={() => setPending(null)}>
               Cancelar
             </Button>
-            <Button
+            <AsyncButton
               variant={pending?.type === 'stop-service' ? 'destructive' : 'default'}
               size="sm"
               onClick={() => void confirmPending()}
               disabled={pending !== null && busy[pending.entry.id] === true}
+              loading={pending !== null && busy[pending.entry.id] === true}
+              loadingLabel="Carregando…"
+              busyIcon={<Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
               className="gap-1.5"
             >
-              {pending !== null && busy[pending.entry.id] ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : pending?.type === 'stop-service' ? (
+              {pending?.type === 'stop-service' ? (
                 <Square className="size-3.5" />
               ) : (
                 <Power className="size-3.5" />
               )}
-              {pending !== null && busy[pending.entry.id]
-                ? 'Carregando…'
-                : pending?.type === 'stop-service'
-                  ? 'Parar agora'
-                  : 'Desativar'}
-            </Button>
+              {pending?.type === 'stop-service' ? 'Parar agora' : 'Desativar'}
+            </AsyncButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

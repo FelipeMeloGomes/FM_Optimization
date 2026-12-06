@@ -145,7 +145,7 @@ export function loadSettings(): AppSettings {
     const parsed = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return defaultSettings();
     settings = {
-      theme: ['light', 'dark', 'midnight', 'amber', 'emerald', 'batman'].includes(parsed.theme)
+      theme: ['light', 'dark', 'auto'].includes(parsed.theme)
         ? parsed.theme
         : DEFAULT_SETTINGS.theme,
       accentColor:
