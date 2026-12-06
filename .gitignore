@@ -25,3 +25,5 @@ data/tools/
 data/overlay-games.json
 data/overlay-settings.json
 electron/data/
+# local checklist
+/DEPENDABOT_CHECKLIST.md
