@@ -23,6 +23,7 @@ interface SetupProps {
   onDismissFailures?: () => void;
   applyLabel?: string;
   failureLabel?: (count: number) => string;
+  progressLabel?: (progress: { index: number; total: number }) => string;
 }
 
 function setup(overrides: SetupProps = {}) {
@@ -39,6 +40,7 @@ function setup(overrides: SetupProps = {}) {
     onDismissFailures: vi.fn(),
     applyLabel: 'Aplicar selecionados',
     failureLabel: (count) => (count === 1 ? 'Falhou o tweak' : 'Falharam os tweaks'),
+    progressLabel: ({ index, total }) => `${index} de ${total}`,
     ...overrides,
   };
 
@@ -58,6 +60,7 @@ function setup(overrides: SetupProps = {}) {
       getItemName={(entry) => entry.name}
       applyLabel={props.applyLabel}
       failureLabel={props.failureLabel}
+      progressLabel={props.progressLabel}
     />
   );
 
@@ -114,6 +117,23 @@ describe('BulkSelectionToolbar', () => {
       true
     );
     expect(props.onApply).not.toHaveBeenCalled();
+  });
+
+  it('marca o checkbox como indeterminado com seleção parcial', () => {
+    setup({ selectedIds: new Set(['a']) });
+
+    expect(selectAllCheckbox().indeterminate).toBe(true);
+  });
+
+  it('aceita um rótulo de progresso personalizado', () => {
+    setup({
+      applying: true,
+      progress: { index: 2, total: 5 },
+      selectedIds: new Set(['a']),
+      progressLabel: ({ index, total }) => `Instalando ${index} de ${total}…`,
+    });
+
+    expect(screen.getByRole('status').textContent).toBe('Instalando 2 de 5…');
   });
 
   it('mostra falhas com nome do item e permite fechar', () => {

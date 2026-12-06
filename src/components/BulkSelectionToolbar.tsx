@@ -1,4 +1,5 @@
 import { Zap } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { AsyncButton, Badge, Button } from './ui';
 
 export interface BulkSelectionToolbarProps<T> {
@@ -19,6 +20,7 @@ export interface BulkSelectionToolbarProps<T> {
   applyLabel?: string;
   applyingLabel?: string;
   failureLabel?: (count: number) => string;
+  progressLabel?: (progress: { index: number; total: number }) => string;
   checkboxId?: string;
 }
 
@@ -41,10 +43,17 @@ export function BulkSelectionToolbar<T>({
   applyLabel = 'Aplicar selecionados',
   applyingLabel = 'Aplicando…',
   failureLabel = (count) => (count === 1 ? 'Falhou o tweak' : 'Falharam os tweaks'),
+  progressLabel = ({ index, total }) => `${index} de ${total}`,
   checkboxId = 'select-all-tweaks',
 }: BulkSelectionToolbarProps<T>) {
   const selectedCount = availableIds.filter((id) => selectedIds.has(id)).length;
   const allSelected = availableIds.length > 0 && availableIds.every((id) => selectedIds.has(id));
+  const partiallySelected = selectedCount > 0 && !allSelected;
+  const checkboxRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (checkboxRef.current) checkboxRef.current.indeterminate = partiallySelected;
+  }, [partiallySelected]);
 
   const handleSelectAllClick = () => {
     if (allSelected) {
@@ -60,6 +69,7 @@ export function BulkSelectionToolbar<T>({
         <label htmlFor={checkboxId} className="flex items-center gap-2 text-sm text-foreground">
           <input
             id={checkboxId}
+            ref={checkboxRef}
             type="checkbox"
             className="size-4 accent-primary"
             checked={allSelected}
@@ -84,7 +94,7 @@ export function BulkSelectionToolbar<T>({
       <div className="flex flex-wrap items-center gap-3">
         {applying && progress ? (
           <p role="status" className="text-xs text-muted-foreground tabular-nums">
-            {`${progress.index} de ${progress.total}`}
+            {progressLabel(progress)}
           </p>
         ) : null}
         {failedItems.length > 0 ? (
