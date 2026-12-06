@@ -254,7 +254,7 @@ describe('useEssentials — instalação', () => {
 
     act(() => progressCallbacks[0]({ id: 'vcredist', status: 'installing', percent: null }));
 
-    let installPromise!: Promise<void>;
+    let installPromise!: ReturnType<typeof result.current.install>;
     act(() => {
       installPromise = result.current.install(ITEMS[0]);
     });
@@ -290,6 +290,152 @@ describe('useEssentials — instalação', () => {
       await result.current.install(ITEMS[0]);
     });
     expect(result.current.errors.vcredist).toBeUndefined();
+  });
+});
+
+describe('useEssentials — resultado e lote', () => {
+  it('devolve o resultado da instalação', async () => {
+    installApi();
+    const { result } = renderHook(() => useEssentials());
+    await waitFor(() => expect(result.current.state.status).toBe('success'));
+
+    let outcome!: Awaited<ReturnType<typeof result.current.install>>;
+    await act(async () => {
+      outcome = await result.current.install(ITEMS[0]);
+    });
+
+    expect(outcome).toEqual({
+      status: 'installed',
+      result: { id: 'vcredist', alreadyInstalled: false },
+    });
+  });
+
+  it('instala o lote em sequência, esperando cada winget terminar', async () => {
+    const first = deferred<{ id: string; alreadyInstalled: boolean }>();
+    const second = deferred<{ id: string; alreadyInstalled: boolean }>();
+    const { api } = installApi({
+      installEssential: vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise),
+    });
+    const { result } = renderHook(() => useEssentials());
+    await waitFor(() => expect(result.current.state.status).toBe('success'));
+
+    let batchPromise!: Promise<{ failedIds: string[] }>;
+    act(() => {
+      batchPromise = result.current.installBatch(ITEMS);
+    });
+
+    expect(api.installEssential).toHaveBeenCalledTimes(1);
+    expect(result.current.batch).toEqual({ ids: ['vcredist', 'directx'], index: 1 });
+
+    await act(async () => {
+      first.resolve({ id: 'vcredist', alreadyInstalled: false });
+      await Promise.resolve();
+    });
+
+    expect(api.installEssential).toHaveBeenCalledTimes(2);
+    expect(result.current.batch).toEqual({ ids: ['vcredist', 'directx'], index: 2 });
+
+    await act(async () => {
+      second.resolve({ id: 'directx', alreadyInstalled: false });
+      await batchPromise;
+    });
+
+    expect(result.current.batch).toBeNull();
+    expect(result.current.batchFailures).toEqual([]);
+    expect(store.toast).toHaveBeenCalledTimes(1);
+    expect(store.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success', title: '2 programas instalados' })
+    );
+  });
+
+  it('continua o lote depois de uma falha e registra o item', async () => {
+    const { api } = installApi({
+      installEssential: vi.fn(async (id: string) => {
+        if (id === 'vcredist') throw new Error('hash inválido');
+        return { id, alreadyInstalled: false };
+      }),
+    });
+    const { result } = renderHook(() => useEssentials());
+    await waitFor(() => expect(result.current.state.status).toBe('success'));
+
+    await act(async () => {
+      await result.current.installBatch(ITEMS);
+    });
+
+    expect(api.installEssential).toHaveBeenNthCalledWith(1, 'vcredist');
+    expect(api.installEssential).toHaveBeenNthCalledWith(2, 'directx');
+    expect(result.current.batchFailures).toEqual([ITEMS[0]]);
+    expect(result.current.errors.vcredist).toBe('hash inválido');
+    expect(store.toast).toHaveBeenCalledTimes(1);
+    expect(store.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning', title: '1 de 2 instalados' })
+    );
+
+    act(() => result.current.clearBatchFailures());
+    expect(result.current.batchFailures).toEqual([]);
+  });
+
+  it('não trata cancelamento como falha e segue para o próximo', async () => {
+    const { api } = installApi({
+      installEssential: vi.fn(async (id: string) => {
+        if (id === 'vcredist') throw new Error('Instalação cancelada.');
+        return { id, alreadyInstalled: false };
+      }),
+    });
+    const { result } = renderHook(() => useEssentials());
+    await waitFor(() => expect(result.current.state.status).toBe('success'));
+
+    await act(async () => {
+      await result.current.installBatch(ITEMS);
+    });
+
+    expect(api.installEssential).toHaveBeenCalledTimes(2);
+    expect(result.current.batchFailures).toEqual([]);
+    expect(result.current.errors.vcredist).toBeUndefined();
+    expect(store.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'info', title: '1 de 2 instalados' })
+    );
+  });
+
+  it('suprime os toasts por programa durante o lote', async () => {
+    installApi();
+    const { result } = renderHook(() => useEssentials());
+    await waitFor(() => expect(result.current.state.status).toBe('success'));
+
+    await act(async () => {
+      await result.current.installBatch(ITEMS);
+    });
+
+    expect(store.toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancela a instalação atual e aborta o resto da fila ao desmontar', async () => {
+    const gate = deferred<{ id: string; alreadyInstalled: boolean }>();
+    const { api } = installApi({
+      installEssential: vi.fn().mockReturnValueOnce(gate.promise),
+    });
+    const { result, unmount } = renderHook(() => useEssentials());
+    await waitFor(() => expect(result.current.state.status).toBe('success'));
+
+    let batchPromise!: Promise<{ failedIds: string[] }>;
+    act(() => {
+      batchPromise = result.current.installBatch(ITEMS);
+    });
+    expect(api.installEssential).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(api.cancelEssentialInstall).toHaveBeenCalledWith('vcredist');
+
+    await act(async () => {
+      gate.resolve({ id: 'vcredist', alreadyInstalled: false });
+      await batchPromise;
+    });
+
+    expect(api.installEssential).toHaveBeenCalledTimes(1);
+    expect(store.toast).not.toHaveBeenCalled();
   });
 });
 
