@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AsyncState,
@@ -9,19 +9,13 @@ import type {
 } from '../../electron/shared/ipc-types';
 
 /**
- * Regressão da página App Essenciais PC: estados de carregamento/erro, herói,
- * lista de programas com ícone/nome/package, botão Instalar que chama
- * `install`, instalação em andamento com barra de progresso, erro por programa
- * e clique em Página oficial. `useEssentials` é mockado na fronteira.
+ * Regressão da página App Essenciais PC: busca, seleção múltipla, confirmação
+ * do lote, estado ocupado, falhas e ações individuais de cada linha.
+ * `useEssentials` e as configurações são mockados na fronteira.
  */
 
-vi.mock('../hooks/use-essentials', () => ({
-  useEssentials: () => store.essentials,
-}));
-
-import EssentialsPage from './EssentialsPage';
-
 const store = vi.hoisted<{
+  confirmOnExecute: boolean;
   essentials: {
     state: AsyncState<EssentialListItem[]>;
     reload: ReturnType<typeof vi.fn>;
@@ -32,8 +26,13 @@ const store = vi.hoisted<{
     install: ReturnType<typeof vi.fn>;
     cancelInstall: ReturnType<typeof vi.fn>;
     openPage: ReturnType<typeof vi.fn>;
+    batch: { ids: string[]; index: number } | null;
+    batchFailures: EssentialListItem[];
+    installBatch: ReturnType<typeof vi.fn>;
+    clearBatchFailures: ReturnType<typeof vi.fn>;
   };
 }>(() => ({
+  confirmOnExecute: true,
   essentials: {
     state: { status: 'loading' },
     reload: vi.fn(),
@@ -44,21 +43,51 @@ const store = vi.hoisted<{
     install: vi.fn(),
     cancelInstall: vi.fn(),
     openPage: vi.fn(),
+    batch: null,
+    batchFailures: [],
+    installBatch: vi.fn(),
+    clearBatchFailures: vi.fn(),
   },
 }));
 
-const item: EssentialListItem = {
+vi.mock('../hooks/use-essentials', () => ({
+  useEssentials: () => store.essentials,
+}));
+
+vi.mock('../contexts/SettingsContext', () => ({
+  useSettingsContext: () => ({ settings: { confirmOnExecute: store.confirmOnExecute } }),
+}));
+
+import EssentialsPage from './EssentialsPage';
+
+const CPU_Z: EssentialListItem = {
   id: 'cpu-z',
   name: 'CPU-Z',
-  description: 'Informações detalhadas do processador, placa-mãe e memória.',
+  description: 'Identifica o processador e a memória',
   packageId: 'CPUID.CPU-Z',
-  pageUrl: 'https://cpuid.com/',
-  warning: undefined,
+  pageUrl: 'https://example.com/cpu-z',
+};
+
+const BRAVE: EssentialListItem = {
+  id: 'brave',
+  name: 'Brave',
+  description: 'Navegador focado em privacidade',
+  packageId: 'Brave.Brave',
+  pageUrl: 'https://example.com/brave',
+};
+
+const WINRAR: EssentialListItem = {
+  id: 'winrar',
+  name: 'WinRAR',
+  description: 'Compacta e extrai arquivos',
+  packageId: 'RARLab.WinRAR',
+  pageUrl: 'https://example.com/winrar',
+  warning: 'A versão de avaliação dura 40 dias.',
 };
 
 function essentials(overrides: Partial<typeof store.essentials> = {}) {
   store.essentials = {
-    state: { status: 'success', data: [item] },
+    state: { status: 'success', data: [CPU_Z, BRAVE, WINRAR] },
     reload: vi.fn(),
     installProgress: {},
     installs: {},
@@ -67,11 +96,16 @@ function essentials(overrides: Partial<typeof store.essentials> = {}) {
     install: vi.fn(),
     cancelInstall: vi.fn(),
     openPage: vi.fn(),
+    batch: null,
+    batchFailures: [],
+    installBatch: vi.fn(),
+    clearBatchFailures: vi.fn(),
     ...overrides,
   };
 }
 
 beforeEach(() => {
+  store.confirmOnExecute = true;
   essentials();
 });
 
@@ -101,129 +135,194 @@ describe('EssentialsPage — estados', () => {
   });
 });
 
-describe('EssentialsPage — conteúdo', () => {
-  it('renderiza o herói e os programas', () => {
+describe('EssentialsPage — conteúdo e busca', () => {
+  it('renderiza o herói, as linhas e a nota de rodapé', () => {
     render(<EssentialsPage />);
 
-    expect(screen.getByText('App Essenciais PC')).toBeDefined();
-    expect(screen.getByText('CPU-Z')).toBeDefined();
-    expect(screen.getByText('CPUID.CPU-Z')).toBeDefined();
-    expect(screen.getByText(/Informações detalhadas do processador/)).toBeDefined();
+    expect(screen.getByText('App Essenciais PC')).not.toBeNull();
+    expect(screen.getByText('CPU-Z')).not.toBeNull();
+    expect(screen.getByText('CPUID.CPU-Z')).not.toBeNull();
+    expect(screen.getByText(/Marque os programas/)).not.toBeNull();
   });
 
-  it('inclui a personalização na descrição do banner', () => {
+  it('busca por nome, descrição e pacote, com contador', () => {
     render(<EssentialsPage />);
+    const search = screen.getByRole('searchbox', { name: 'Buscar programas' });
 
-    expect(screen.getByText(/Utilitários para diagnosticar.*personalizar/)).toBeDefined();
+    fireEvent.change(search, { target: { value: 'brave' } });
+    expect(screen.getAllByTestId(/essential-row-/)).toHaveLength(1);
+    expect(screen.getByText('1 de 3 encontrados')).not.toBeNull();
+
+    fireEvent.change(search, { target: { value: 'memoria' } });
+    expect(screen.getAllByTestId(/essential-row-/)).toHaveLength(1);
+    expect(screen.getByText('CPU-Z')).not.toBeNull();
   });
 
-  it('usa o ícone de fallback para programas desconhecidos', () => {
+  it('mostra estado vazio e limpa a busca', () => {
+    render(<EssentialsPage />);
+    const search = screen.getByRole('searchbox', { name: 'Buscar programas' });
+
+    fireEvent.change(search, { target: { value: 'zzzz' } });
+    expect(screen.getByText('Nenhum programa encontrado')).not.toBeNull();
+    expect(screen.queryAllByTestId(/essential-row-/)).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }));
+    expect(screen.getAllByTestId(/essential-row-/)).toHaveLength(3);
+  });
+
+  it('usa ícone de fallback com token do tema para programa desconhecido', () => {
     essentials({
       state: {
         status: 'success',
-        data: [{ ...item, id: 'desconhecido-xyz', name: 'Programa X', packageId: 'xyz.pkg' }],
+        data: [{ ...CPU_Z, id: 'desconhecido', name: 'Programa X', packageId: 'xyz.pkg' }],
       },
     });
-
     render(<EssentialsPage />);
 
-    expect(screen.getByText('Programa X')).toBeDefined();
-    expect(screen.getByText('xyz.pkg')).toBeDefined();
+    const row = screen.getByTestId('essential-row-desconhecido');
+    expect(row.querySelector('[data-testid="essential-icon"] svg')?.getAttribute('class')).toMatch(
+      /text-primary/
+    );
   });
+});
 
-  it.each([
-    { id: 'msi-afterburner', name: 'MSI Afterburner' },
-    { id: 'brave', name: 'Brave' },
-  ])('o ícone de $name usa um token derivado do tema', ({ id, name }) => {
-    essentials({
-      state: {
-        status: 'success',
-        data: [{ ...item, id, name, packageId: `vendor.${id}` }],
-      },
-    });
-
+describe('EssentialsPage — seleção e lote', () => {
+  it('seleciona, seleciona todos e limpa', () => {
     render(<EssentialsPage />);
 
-    const card = screen.getByText(name).closest('div.rounded-xl');
-    expect(card).not.toBeNull();
+    expect(screen.getByText('0 de 3 selecionados')).not.toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Instalar selecionados' }) as HTMLButtonElement).disabled
+    ).toBe(true);
 
-    const icon = card?.querySelector('svg');
-    const classes = icon?.getAttribute('class') ?? '';
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CPU-Z' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar Brave' }));
+    expect(screen.getByText('2 de 3 selecionados')).not.toBeNull();
+    expect(
+      (screen.getByRole('checkbox', { name: /Selecionar todos/ }) as HTMLInputElement).indeterminate
+    ).toBe(true);
 
-    expect(classes).not.toContain('text-destructive');
-    expect(classes).toMatch(/text-(?:primary|info|warning|success)\b/);
-    expect(card?.innerHTML).not.toContain('bg-destructive/10');
-    expect(card?.innerHTML).not.toContain('border-destructive/20');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Selecionar todos/ }));
+    expect(screen.getByText('3 de 3 selecionados')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar seleção' }));
+    expect(screen.getByText('0 de 3 selecionados')).not.toBeNull();
   });
 
-  it('chama install ao clicar em Instalar', () => {
-    const { install } = store.essentials;
+  it('poda a seleção quando a busca esconde um item', () => {
+    render(<EssentialsPage />);
+    const search = screen.getByRole('searchbox', { name: 'Buscar programas' });
 
+    fireEvent.click(screen.getByRole('checkbox', { name: /Selecionar todos/ }));
+    fireEvent.change(search, { target: { value: 'brave' } });
+
+    expect(screen.getByText('1 de 1 selecionados')).not.toBeNull();
+    expect(
+      (screen.getByRole('checkbox', { name: 'Selecionar Brave' }) as HTMLInputElement).checked
+    ).toBe(true);
+    expect(screen.queryByRole('checkbox', { name: 'Selecionar CPU-Z' })).toBeNull();
+
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByText('1 de 3 selecionados')).not.toBeNull();
+  });
+
+  it('instala um programa individualmente', () => {
+    render(<EssentialsPage />);
+    const row = screen.getByTestId('essential-row-cpu-z');
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Instalar' }));
+
+    expect(store.essentials.install).toHaveBeenCalledWith(CPU_Z);
+  });
+
+  it('pede confirmação antes do lote', () => {
+    render(<EssentialsPage />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CPU-Z' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Instalar selecionados' }));
+
+    expect(store.essentials.installBatch).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Instalar 1 programa?')).not.toBeNull();
+    expect(within(dialog).getByText('CPUID.CPU-Z')).not.toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Instalar 1 programa' }));
+    expect(store.essentials.installBatch).toHaveBeenCalledWith([CPU_Z]);
+  });
+
+  it('cancela a confirmação sem instalar', () => {
+    render(<EssentialsPage />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CPU-Z' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Instalar selecionados' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    expect(store.essentials.installBatch).not.toHaveBeenCalled();
+  });
+
+  it('instala direto quando confirmOnExecute está desligado', () => {
+    store.confirmOnExecute = false;
+    render(<EssentialsPage />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CPU-Z' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Instalar selecionados' }));
+
+    expect(screen.queryByText('Instalar 1 programa?')).toBeNull();
+    expect(store.essentials.installBatch).toHaveBeenCalledWith([CPU_Z]);
+  });
+
+  it('trava seleção e busca durante o lote', () => {
+    essentials({ batch: { ids: ['cpu-z', 'brave'], index: 1 } });
     render(<EssentialsPage />);
 
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'Instalar' })));
-
-    expect(install).toHaveBeenCalledWith(item);
+    expect(screen.getByRole('status').textContent).toBe('Instalando 1 de 2…');
+    expect(
+      (screen.getByRole('checkbox', { name: 'Selecionar CPU-Z' }) as HTMLInputElement).disabled
+    ).toBe(true);
+    expect(
+      (screen.getByRole('searchbox', { name: 'Buscar programas' }) as HTMLInputElement).disabled
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Instalando…' }) as HTMLButtonElement).disabled
+    ).toBe(true);
   });
 
-  it('mostra barra de progresso enquanto instala', () => {
+  it('não deixa iniciar outro winget durante uma instalação individual', () => {
+    essentials({ running: { 'cpu-z': true } });
+    render(<EssentialsPage />);
+
+    const braveRow = screen.getByTestId('essential-row-brave');
+    expect(
+      (within(braveRow).getByRole('button', { name: 'Instalar' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Instalando…' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+
+  it('mostra falhas do lote e permite fechar o alerta', () => {
+    essentials({ batchFailures: [WINRAR] });
+    render(<EssentialsPage />);
+
+    expect(screen.getByRole('alert').textContent).toContain('Falhou a instalação');
+    expect(screen.getByRole('alert').textContent).toContain('WinRAR');
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+    expect(store.essentials.clearBatchFailures).toHaveBeenCalledTimes(1);
+  });
+
+  it('mostra progresso, cancelamento e resultado individual na linha', () => {
     essentials({
       running: { 'cpu-z': true },
       installProgress: { 'cpu-z': { id: 'cpu-z', status: 'installing', percent: 45 } },
     });
+    const first = render(<EssentialsPage />);
+    const runningRow = screen.getByTestId('essential-row-cpu-z');
+    expect(within(runningRow).getByText('Instalando…')).not.toBeNull();
+    expect(within(runningRow).getByText('45%')).not.toBeNull();
+    fireEvent.click(within(runningRow).getByRole('button', { name: 'Cancelar' }));
+    expect(store.essentials.cancelInstall).toHaveBeenCalledWith('cpu-z');
+    first.unmount();
 
+    essentials({ installs: { 'cpu-z': { id: 'cpu-z', alreadyInstalled: false } } });
     render(<EssentialsPage />);
-
-    expect(screen.getByText('Instalando…')).toBeDefined();
-    expect(screen.getByText('45%')).toBeDefined();
-  });
-
-  it('mostra Carregando… enquanto o percentual da instalação não chega', () => {
-    essentials({
-      running: { 'cpu-z': true },
-      installProgress: { 'cpu-z': { id: 'cpu-z', status: 'downloading', percent: null } },
-    });
-
-    render(<EssentialsPage />);
-
-    expect(screen.getByText('Baixando pelo winget…')).toBeDefined();
-    expect(screen.getByText('Carregando…')).toBeDefined();
-  });
-
-  it('mostra Cancelar durante a instalação', () => {
-    essentials({ running: { 'cpu-z': true } });
-
-    render(<EssentialsPage />);
-
-    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'Instalar' })).toBeNull();
-  });
-
-  it('mostra confirmação de instalação concluída', () => {
-    essentials({
-      installs: { 'cpu-z': { id: 'cpu-z', alreadyInstalled: false } },
-    });
-
-    render(<EssentialsPage />);
-
-    expect(screen.getByText('Instalado pelo winget neste PC.')).toBeDefined();
-  });
-
-  it('mostra erro específico de um programa', () => {
-    essentials({ errors: { 'cpu-z': 'hash do manifesto não confere' } });
-
-    render(<EssentialsPage />);
-
-    expect(screen.getByText('hash do manifesto não confere')).toBeDefined();
-  });
-
-  it('chama openPage ao clicar em Página oficial', () => {
-    const { openPage } = store.essentials;
-
-    render(<EssentialsPage />);
-
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'Página oficial' })));
-
-    expect(openPage).toHaveBeenCalledWith(item);
+    expect(within(screen.getByTestId('essential-row-cpu-z')).getByText('Instalado')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Instalar de novo' })).not.toBeNull();
   });
 });

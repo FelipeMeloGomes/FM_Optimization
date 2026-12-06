@@ -1,227 +1,20 @@
-import {
-  AlertTriangle,
-  Compass,
-  Cpu,
-  Download,
-  ExternalLink,
-  FileArchive,
-  FolderArchive,
-  Gamepad2,
-  Gauge,
-  type LucideIcon,
-  MonitorDown,
-  PackageCheck,
-  PackageX,
-  Square,
-  Thermometer,
-} from 'lucide-react';
-import type {
-  EssentialInstallProgress,
-  EssentialInstallResult,
-  EssentialListItem,
-} from '../../electron/shared/ipc-types';
+import { Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type { EssentialListItem } from '../../electron/shared/ipc-types';
+import { BulkSelectionToolbar } from '../components/BulkSelectionToolbar';
+import { ConfirmInstallEssentialsDialog } from '../components/ConfirmInstallEssentialsDialog';
+import { EssentialRow } from '../components/EssentialRow';
 import { HeroBanner } from '../components/hero/HeroBanner';
 import { PageSkeleton } from '../components/PageSkeleton';
-import { Badge, Button, ErrorPanel, Progress } from '../components/ui';
+import { Button, EmptyState, ErrorPanel, SearchInput } from '../components/ui';
+import { useSettingsContext } from '../contexts/SettingsContext';
 import { useEssentials } from '../hooks/use-essentials';
+import { useListSelection } from '../hooks/use-list-selection';
+import { filterEssentials } from '../lib/essentials-search';
 import { HERO_ART } from '../lib/hero-art';
-import { cn } from '../lib/utils';
+import { plural } from '../utils/format';
 
-interface ProgramStyle {
-  icon: LucideIcon;
-  color: string;
-  bgColor: string;
-  borderColor: string;
-}
-
-const PROGRAM_STYLES: Record<string, ProgramStyle> = {
-  'cpu-z': {
-    icon: Cpu,
-    color: 'text-info',
-    bgColor: 'bg-info/10',
-    borderColor: 'border-info/20',
-  },
-  hwmonitor: {
-    icon: Thermometer,
-    color: 'text-warning',
-    bgColor: 'bg-warning/10',
-    borderColor: 'border-warning/20',
-  },
-  'msi-afterburner': {
-    icon: Gauge,
-    color: 'text-info',
-    bgColor: 'bg-info/10',
-    borderColor: 'border-info/20',
-  },
-  '7-zip': {
-    icon: FolderArchive,
-    color: 'text-success',
-    bgColor: 'bg-success/10',
-    borderColor: 'border-success/20',
-  },
-  winrar: {
-    icon: FileArchive,
-    color: 'text-primary',
-    bgColor: 'bg-primary/10',
-    borderColor: 'border-primary/20',
-  },
-  brave: {
-    icon: Compass,
-    color: 'text-warning',
-    bgColor: 'bg-warning/10',
-    borderColor: 'border-warning/20',
-  },
-  qbittorrent: {
-    icon: Download,
-    color: 'text-info',
-    bgColor: 'bg-info/10',
-    borderColor: 'border-info/20',
-  },
-  directx: {
-    icon: Gamepad2,
-    color: 'text-primary',
-    bgColor: 'bg-primary/10',
-    borderColor: 'border-primary/20',
-  },
-  bcuninstaller: {
-    icon: PackageX,
-    color: 'text-info',
-    bgColor: 'bg-info/10',
-    borderColor: 'border-info/20',
-  },
-};
-
-const FALLBACK_STYLE: ProgramStyle = {
-  icon: MonitorDown,
-  color: 'text-primary',
-  bgColor: 'bg-primary/10',
-  borderColor: 'border-primary/20',
-};
-
-function EssentialCard({
-  item,
-  installProgress,
-  installed,
-  error,
-  isRunning,
-  onInstall,
-  onCancelInstall,
-  onOpenPage,
-}: {
-  item: EssentialListItem;
-  installProgress?: EssentialInstallProgress;
-  installed?: EssentialInstallResult;
-  error?: string;
-  isRunning: boolean;
-  onInstall: () => void;
-  onCancelInstall: () => void;
-  onOpenPage: () => void;
-}) {
-  const style = PROGRAM_STYLES[item.id] ?? FALLBACK_STYLE;
-  const Icon = style.icon;
-  const installPercent = installProgress?.percent ?? null;
-
-  return (
-    <div
-      className={cn(
-        'rounded-xl border bg-card transition-[color,background-color,border-color,box-shadow,opacity] duration-300 hover:shadow-lg overflow-hidden',
-        style.borderColor,
-        isRunning && 'ring-2 ring-primary/50'
-      )}
-    >
-      <div className="p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div
-              className={cn('flex size-10 items-center justify-center rounded-lg', style.bgColor)}
-            >
-              <Icon className={cn('size-5', style.color)} />
-            </div>
-            <div>
-              <h3 className="font-semibold text-foreground">{item.name}</h3>
-              <p className="text-xs text-muted-foreground mt-0.5 max-w-md">{item.description}</p>
-            </div>
-          </div>
-          <Badge variant="secondary" className="text-[10px] shrink-0 font-mono">
-            {item.packageId}
-          </Badge>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-          <span>Instalado pelo winget</span>
-          <span aria-hidden="true">·</span>
-          <span>hash do manifesto verificado</span>
-        </div>
-
-        {item.warning && (
-          <div className="mt-4 flex items-start gap-2 rounded-lg border border-warning/10 bg-warning/5 p-3">
-            <AlertTriangle className="size-3.5 text-warning mt-0.5 shrink-0" />
-            <p className="text-[11px] text-warning leading-relaxed">{item.warning}</p>
-          </div>
-        )}
-
-        {isRunning && (
-          <div className="mt-4 rounded-lg border border-border bg-background p-3">
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-              <span>
-                {installProgress?.status === 'installing'
-                  ? 'Instalando…'
-                  : installProgress?.status === 'downloading'
-                    ? 'Baixando pelo winget…'
-                    : 'Iniciando o winget…'}
-              </span>
-              <span>{installPercent === null ? 'Carregando…' : `${installPercent}%`}</span>
-            </div>
-            <Progress
-              value={installPercent ?? 0}
-              className={cn('mt-2 h-1.5', installPercent === null && 'animate-pulse')}
-            />
-          </div>
-        )}
-
-        {installed && !isRunning && (
-          <div className="mt-4 flex items-start gap-2 rounded-lg border border-success/10 bg-success/5 p-3">
-            <PackageCheck className="size-3.5 text-success mt-0.5 shrink-0" />
-            <p className="text-[11px] text-success leading-relaxed">
-              {installed.alreadyInstalled
-                ? 'O winget confirmou que este programa já está instalado.'
-                : 'Instalado pelo winget neste PC.'}
-            </p>
-          </div>
-        )}
-
-        {error && (
-          <ErrorPanel
-            variant="card"
-            title={error}
-            className="mt-4 gap-0 border-destructive/10 p-3"
-            titleClassName="text-[11px] text-destructive leading-relaxed"
-            icon={<AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-destructive" />}
-          />
-        )}
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {isRunning ? (
-            <Button variant="destructive" size="sm" onClick={onCancelInstall} className="gap-1.5">
-              <Square className="size-3" />
-              Cancelar
-            </Button>
-          ) : (
-            <Button size="sm" onClick={onInstall} className="gap-1.5">
-              <PackageCheck className="size-3" />
-              Instalar
-            </Button>
-          )}
-
-          <Button variant="ghost" size="sm" onClick={onOpenPage} className="gap-1.5">
-            <ExternalLink className="size-3" />
-            Página oficial
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
+const EMPTY_ITEMS: EssentialListItem[] = [];
 
 export default function EssentialsPage() {
   const {
@@ -234,7 +27,30 @@ export default function EssentialsPage() {
     install,
     cancelInstall,
     openPage,
+    batch,
+    batchFailures,
+    installBatch,
+    clearBatchFailures,
   } = useEssentials();
+  const { settings } = useSettingsContext();
+  const [query, setQuery] = useState('');
+  const [pendingBatch, setPendingBatch] = useState<EssentialListItem[]>([]);
+
+  const allItems = state.status === 'success' ? state.data : EMPTY_ITEMS;
+  const visible = useMemo(() => filterEssentials(allItems, query), [allItems, query]);
+  const { selectedIds, selectedItems, toggle, selectAll, clear, availableIds } =
+    useListSelection(visible);
+  const anyRunning = Object.values(running).some(Boolean);
+  const busy = batch !== null || anyRunning;
+
+  const requestBatch = (items: EssentialListItem[]) => {
+    if (items.length === 0 || busy) return;
+    if (settings.confirmOnExecute) {
+      setPendingBatch(items);
+      return;
+    }
+    void installBatch(items);
+  };
 
   if (state.status === 'loading') {
     return <PageSkeleton layout="cards" columns={1} label="Carregando programas essenciais…" />;
@@ -255,7 +71,6 @@ export default function EssentialsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Hero Banner */}
       <HeroBanner
         {...HERO_ART['/essenciais']}
         badge="Essenciais PC"
@@ -264,26 +79,105 @@ export default function EssentialsPage() {
         description="Utilitários para diagnosticar, monitorar, ajustar, personalizar, compactar, navegar, baixar e desinstalar programas no PC, além do runtime do DirectX para jogos antigos. Todos são instalados pelo winget, que baixa do canal oficial do fornecedor e confere o hash do manifesto antes de rodar."
       />
 
-      {/* Programas */}
-      {state.data.map((item) => (
-        <EssentialCard
-          key={item.id}
-          item={item}
-          installProgress={installProgress[item.id]}
-          installed={installs[item.id]}
-          error={errors[item.id]}
-          isRunning={running[item.id] === true}
-          onInstall={() => install(item)}
-          onCancelInstall={() => cancelInstall(item.id)}
-          onOpenPage={() => openPage(item)}
-        />
-      ))}
+      <section aria-label="Programas essenciais" className="space-y-3">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex w-full items-center gap-2 sm:max-w-md">
+            <SearchInput
+              ariaLabel="Buscar programas"
+              wrapperClassName="w-full"
+              placeholder="Buscar por nome, descrição ou pacote…"
+              value={query}
+              disabled={batch !== null}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {query ? (
+              <Button variant="ghost" size="sm" onClick={() => setQuery('')} className="gap-1.5">
+                <X className="size-3.5" aria-hidden="true" />
+                Limpar busca
+              </Button>
+            ) : null}
+          </div>
+          <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+            {query.trim()
+              ? `${visible.length} de ${allItems.length} encontrados`
+              : plural(allItems.length, 'programa', 'programas')}
+          </p>
+        </div>
+
+        {visible.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border bg-card">
+            <EmptyState
+              icon={<Search className="size-6" aria-hidden="true" />}
+              title="Nenhum programa encontrado"
+              description="Ajuste a busca para ver outros programas."
+            />
+          </div>
+        ) : (
+          <>
+            <BulkSelectionToolbar<EssentialListItem>
+              checkboxId="select-all-essentials"
+              availableIds={availableIds}
+              selectedIds={selectedIds}
+              selectedItems={selectedItems}
+              onSelectAll={selectAll}
+              onClear={clear}
+              onApply={requestBatch}
+              applying={busy}
+              progress={batch ? { index: batch.index, total: batch.ids.length } : null}
+              progressLabel={({ index, total }) => `Instalando ${index} de ${total}…`}
+              failedItems={batchFailures}
+              onDismissFailures={clearBatchFailures}
+              getItemId={(item) => item.id}
+              getItemName={(item) => item.name}
+              applyLabel="Instalar selecionados"
+              applyingLabel="Instalando…"
+              failureLabel={(count) =>
+                count === 1 ? 'Falhou a instalação' : 'Falharam as instalações'
+              }
+            />
+
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <ul className="divide-y divide-border">
+                {visible.map((item) => (
+                  <EssentialRow
+                    key={item.id}
+                    item={item}
+                    checked={selectedIds.has(item.id)}
+                    onToggle={toggle}
+                    installed={installs[item.id]}
+                    error={errors[item.id]}
+                    progress={installProgress[item.id]}
+                    isRunning={running[item.id] === true}
+                    disabled={busy}
+                    onInstall={() => void install(item)}
+                    onCancelInstall={() => cancelInstall(item.id)}
+                    onOpenPage={() => openPage(item)}
+                  />
+                ))}
+              </ul>
+            </div>
+          </>
+        )}
+      </section>
 
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Nada é executado sozinho: cada programa só é instalado depois do clique em Instalar, e o
-        winget confere o hash do manifesto antes de rodar o instalador. Se o hash não bater, a
-        instalação é abortada.
+        Marque os programas e use <strong>Instalar selecionados</strong>; eles são instalados em
+        sequência. O winget confere o hash do manifesto antes de rodar e uma falha não interrompe os
+        demais.
       </p>
+
+      <ConfirmInstallEssentialsDialog
+        open={pendingBatch.length > 0}
+        onOpenChange={(open) => {
+          if (!open) setPendingBatch([]);
+        }}
+        items={pendingBatch}
+        onConfirm={() => {
+          const items = pendingBatch;
+          setPendingBatch([]);
+          void installBatch(items);
+        }}
+      />
     </div>
   );
 }
