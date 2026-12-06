@@ -67,7 +67,20 @@ describe('spicetify scripts', () => {
     expect(content).toContain('Get-ScheduledTaskInfo');
     expect(content).toContain('LastTaskResult');
     expect(content).toContain('$handoffCode = Restart-WithoutAdmin');
-    expect(content).toContain('Wait-KeyExit $handoffCode');
+    expect(content).toContain('exit $handoffCode');
+  });
+
+  it.each(SPICETIFY_IDS)('%s fecha a janela elevada sem pedir ENTER extra apos o handoff', (id) => {
+    const content = decodeScript(id);
+    const handoffBlock = content.slice(content.indexOf('if (Test-Admin) {'));
+    const waitCalls = handoffBlock.match(/Wait-KeyExit \$handoffCode/g) ?? [];
+    expect(waitCalls).toHaveLength(1);
+    const catchIdx = handoffBlock.indexOf('} catch {');
+    const waitIdx = handoffBlock.indexOf('Wait-KeyExit $handoffCode');
+    const exitIdx = handoffBlock.indexOf('exit $handoffCode');
+    expect(catchIdx).toBeGreaterThan(-1);
+    expect(waitIdx).toBeGreaterThan(catchIdx);
+    expect(exitIdx).toBeGreaterThan(waitIdx);
   });
 
   it.each(SPICETIFY_IDS)('%s usa o sentinela 2 quando o handoff e desconhecido', (id) => {
