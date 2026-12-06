@@ -48,6 +48,7 @@ A suíte do Vitest cobre `electron/main/**/*.test.ts` **e** `src/**/*.test.ts` (
 
 - Verificar se `README.md` foi atualizado com as últimas mudanças.
 - Trabalhar sempre a partir da raiz do repositório.
+- Manter as branches `main` e `beta` sempre sincronizadas (mesmo commit nos dois remotes). Ao commitar/pushar em uma, aplicar/mergear na outra e fazer push para que `main` e `beta` (local e origin) fiquem no mesmo HEAD.
 
 # Release (GitHub)
 
