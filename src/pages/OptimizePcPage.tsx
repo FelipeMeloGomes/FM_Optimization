@@ -9,6 +9,7 @@ import {
   Square,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { toErrorMessage } from '../../electron/shared/errors';
 import type {
   OptimizationProgress,
   OptimizationReport,
@@ -19,18 +20,12 @@ import { showEnhancedToast } from '../components/EnhancedToast';
 import { HeroBanner } from '../components/hero/HeroBanner';
 import { PageSkeleton } from '../components/PageSkeleton';
 import BlurText from '../components/react-bits/BlurText';
-import GlareHover from '../components/react-bits/GlareHover';
-import { RISK_STYLES } from '../components/ScriptCard';
 import {
   AdminNotice,
-  AnimatedNumber,
   AsyncButton,
-  Badge,
   Button,
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -46,20 +41,118 @@ import { useAdminStatus } from '../hooks/use-admin-status';
 import { HERO_ART } from '../lib/hero-art';
 
 const STATUS_LABELS: Record<OptimizationTweakStatus['status'], string> = {
-  applied: 'Aplicado',
-  pending: 'Pendente',
+  applied: 'Pronto',
+  pending: 'Falta',
   unknown: 'Não verificado',
 };
 
-import { toErrorMessage } from '../../electron/shared/errors';
+const STATUS_CLASSES: Record<OptimizationTweakStatus['status'], string> = {
+  applied: 'text-muted-foreground',
+  pending: 'text-primary',
+  unknown: 'text-muted-foreground',
+};
+
+const AREA_ORDER = ['interface', 'privacidade', 'energia', 'jogos', 'input-lag', 'rede'] as const;
+
+const AREA_LABELS: Record<string, string> = {
+  interface: 'Tela e notificações',
+  privacidade: 'Privacidade',
+  energia: 'Energia',
+  jogos: 'Jogos',
+  'input-lag': 'Resposta mais rápida',
+  rede: 'Internet',
+};
+
+/**
+ * Os nomes técnicos continuam no catálogo; aqui o usuário vê o efeito prático.
+ * ID sem tradução cai no nome original, para não esconder ajuste novo.
+ */
+const PLAIN_COPY: Record<string, { title: string; description: string }> = {
+  'tweaks-1': {
+    title: 'Iniciar mais limpo',
+    description: 'Tira busca, Copilot, Widgets e sugestões do Iniciar.',
+  },
+  'tweaks-2': {
+    title: 'Menos efeitos na tela',
+    description: 'Desliga animações e transparência para responder mais rápido.',
+  },
+  'builtin-32': {
+    title: 'Efeitos visuais escolhidos',
+    description: 'Mantém só os efeitos que você quer ver.',
+  },
+  'cpu-20': {
+    title: 'Sem avisos chatos',
+    description: 'Evita notificações durante jogos ou trabalho.',
+  },
+  'apps-1': {
+    title: 'Menos dados coletados',
+    description: 'Reduz o que o Windows e os apps guardam sobre você.',
+  },
+  'tweaks-3': {
+    title: 'PC não dorme sozinho',
+    description: 'Evita que o PC desligue peças ou entre em suspensão.',
+  },
+  'tweaks-4': {
+    title: 'Modo jogo ligado',
+    description: 'O Windows dá prioridade ao jogo.',
+  },
+  'cpu-16': {
+    title: 'Mais prioridade para jogos',
+    description: 'Ajusta o Windows para focar no que está aberto.',
+  },
+  'inputlag-1': {
+    title: 'Teclado mais ágil',
+    description: 'Faz as teclas responderem mais rápido.',
+  },
+  'inputlag-2': {
+    title: 'Mouse sem atraso',
+    description: 'Tira a aceleração e deixa o ponteiro preciso.',
+  },
+  'inputlag-3': {
+    title: 'Monitor mais rápido',
+    description: 'Reduz o tempo entre o PC e a imagem na tela.',
+  },
+  'inputlag-5': {
+    title: 'USBs sempre prontos',
+    description: 'Impede que teclado e mouse “durmam” e atrasem.',
+  },
+  'inputlag-6': {
+    title: 'Dados enviados na hora',
+    description: 'Evita espera antes de enviar pela rede.',
+  },
+  'inputlag-8': {
+    title: 'Mais memória livre',
+    description: 'Libera memória para jogos e programas.',
+  },
+  'internet-7': {
+    title: 'Velocidade toda livre',
+    description: 'Usa toda a banda que sua internet oferece.',
+  },
+  'builtin-18': {
+    title: 'Rede ajustada',
+    description: 'Reduz atraso em jogos online e vídeos.',
+  },
+};
+
+function plainCopy(tweak: OptimizationTweakStatus) {
+  return PLAIN_COPY[tweak.id] ?? { title: tweak.name, description: tweak.description };
+}
+
+function areaLabel(area: string) {
+  return AREA_LABELS[area] ?? 'Outros ajustes';
+}
+
+function uniqueAreas(tweaks: OptimizationTweakStatus[]) {
+  return [...new Set(tweaks.map((tweak) => areaLabel(String(tweak.area))))];
+}
 
 /**
  * Página "Otimizar PC": análise sob demanda do estado atual contra o plano
- * curado de ajustes persistentes, nota de aderência e aplicação em lote.
+ * curado de ajustes persistentes. O resultado é lido como estado simples —
+ * o que falta, o que já está pronto e a lista completa em linguagem de usuário.
  *
  * A análise nunca roda no startup — o usuário decide quando consultar o
- * registro, o netsh e o powercfg. A nota mede aderência ao plano, não
- * desempenho medido.
+ * registro, o netsh e o powercfg.
  */
 export default function OptimizePcPage() {
   const { settings } = useSettingsContext();
@@ -147,7 +240,42 @@ export default function OptimizePcPage() {
   }, [analyze, settings.soundEnabled, simulation]);
 
   const pending = report?.tweaks.filter((tweak) => tweak.status === 'pending') ?? [];
+  const appliedTweaks = report?.tweaks.filter((tweak) => tweak.status === 'applied') ?? [];
   const canAnalyze = !analyzing && !applying;
+
+  const headline = !report
+    ? ''
+    : pending.length === 0
+      ? 'Não falta nenhum ajuste. Seu PC está do seu jeito.'
+      : `Faltam ${pending.length} ajuste${pending.length === 1 ? '' : 's'} para o PC ficar do seu jeito.`;
+
+  const pendingAreas = uniqueAreas(pending);
+  const readyAreas = uniqueAreas(appliedTweaks);
+
+  const groupedTweaks = report
+    ? [
+        ...AREA_ORDER.map((area) => ({
+          key: area,
+          label: areaLabel(area),
+          tweaks: report.tweaks.filter((tweak) => String(tweak.area) === area),
+        })).filter((group) => group.tweaks.length > 0),
+        ...(() => {
+          const others = report.tweaks.filter(
+            (tweak) => !(AREA_ORDER as readonly string[]).includes(String(tweak.area))
+          );
+          return others.length > 0
+            ? [{ key: 'outros', label: 'Outros ajustes', tweaks: others }]
+            : [];
+        })(),
+      ]
+    : [];
+
+  const applyLabel =
+    pending.length === 0
+      ? 'Nada a aplicar'
+      : pending.length === 1
+        ? 'Aplicar 1 ajuste'
+        : `Aplicar ${pending.length} ajustes`;
 
   return (
     <div className="space-y-6">
@@ -227,107 +355,49 @@ export default function OptimizePcPage() {
           <CircleHelp className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium text-foreground">Nenhuma análise feita ainda</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Clique em “Analisar PC” para ver o índice de otimização e as pendências.
+            Clique em “Analisar PC” para ver o que falta e o que já está pronto.
           </p>
         </div>
       )}
 
       {report && (
         <>
-          <section aria-label="Resultado da análise" className="grid gap-4 md:grid-cols-3">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Índice de otimização</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {report.score === null ? (
-                  <p className="text-sm text-muted-foreground">Indisponível</p>
-                ) : (
-                  <>
-                    <AnimatedNumber
-                      value={report.score}
-                      suffix="/10"
-                      className="text-4xl font-bold text-foreground"
-                    />
-                    <span className="sr-only">Nota {report.score} de 10</span>
-                  </>
-                )}
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {report.applied} de {report.total} ajustes aplicados
-                  {report.unknown > 0 ? ` · ${report.unknown} não verificado(s)` : ''}
+          <Card className="border-border">
+            <CardContent className="space-y-2 p-5">
+              <BlurText
+                text={headline}
+                trigger="load"
+                animateBy="words"
+                className="text-xl font-semibold text-foreground"
+              />
+              <p className="text-xs text-muted-foreground">
+                {report.applied} de {report.total} já estão ativos
+                {report.unknown > 0
+                  ? ` · ${report.unknown} ${report.unknown === 1 ? 'não verificado' : 'não verificados'}`
+                  : ''}
+              </p>
+              <Progress
+                value={report.total > 0 ? (report.applied / report.total) * 100 : 0}
+                ariaLabel={`Pronto: ${report.applied} de ${report.total} ajustes aplicados`}
+                className="h-2 max-w-xl"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Pronto: {report.applied} · Falta: {pending.length}
+              </p>
+              {pending.length > 0 ? (
+                <p className="text-xs font-medium text-primary">
+                  Vale aplicar: {pendingAreas.join(', ')}
                 </p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  A nota mede aderência ao plano, não desempenho medido.
+              ) : (
+                <p className="text-xs font-medium text-primary">Nada a aplicar por enquanto.</p>
+              )}
+              {readyAreas.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Já está pronto: {readyAreas.join(', ')}
                 </p>
-              </CardContent>
-            </Card>
-
-            <Card className="md:col-span-2">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Por área</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-[11px] text-muted-foreground">
-                  <span className="font-medium text-foreground">Cobertura</span> mostra quantos
-                  ajustes já estão aplicados; o{' '}
-                  <span className="font-medium text-foreground">índice</span> é a nota de 0 a 10 da
-                  área.
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {report.areas.map((area) => (
-                    <GlareHover
-                      key={area.area}
-                      width="100%"
-                      height="auto"
-                      borderRadius="0.625rem"
-                      borderColor="transparent"
-                      glareOpacity={0.14}
-                      rimGlint={false}
-                      className="bg-muted/30"
-                    >
-                      <div className="w-full p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <BlurText
-                            text={area.label}
-                            trigger="load"
-                            animateBy="words"
-                            className="min-w-0 text-xs font-medium text-foreground"
-                          />
-                          <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
-                            <AnimatedNumber value={area.applied} />/{area.total}
-                          </span>
-                        </div>
-                        <Progress
-                          value={area.total > 0 ? (area.applied / area.total) * 100 : 0}
-                          ariaLabel={`${area.label}: ${area.applied} de ${area.total} ajustes aplicados`}
-                          className="mt-2 h-1.5"
-                        />
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                            Índice
-                          </span>
-                          {area.score === null ? (
-                            <span className="text-[11px] text-muted-foreground">Sem índice</span>
-                          ) : (
-                            <>
-                              <AnimatedNumber
-                                value={area.score}
-                                suffix="/10"
-                                className="text-xs font-semibold text-primary"
-                              />
-                              <span className="sr-only">
-                                Índice de {area.label}: {area.score} de 10
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </GlareHover>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </section>
+              )}
+            </CardContent>
+          </Card>
 
           {isAdmin === false && pending.length > 0 && (
             <AdminNotice
@@ -349,7 +419,7 @@ export default function OptimizePcPage() {
               <p className="text-sm font-medium text-foreground">
                 {pending.length === 0
                   ? 'Nenhum ajuste pendente'
-                  : `${pending.length} ajuste(s) pendente(s)`}
+                  : `${pending.length} ${pending.length === 1 ? 'ajuste pendente' : 'ajustes pendentes'}`}
               </p>
               <Button
                 size="sm"
@@ -357,7 +427,7 @@ export default function OptimizePcPage() {
                 disabled={pending.length === 0 || applying || isAdmin !== true}
                 className="gap-1.5"
               >
-                {simulation ? 'Simular aplicação' : 'Aplicar otimizações'}
+                {simulation ? 'Simular aplicação' : applyLabel}
               </Button>
             </div>
 
@@ -429,31 +499,49 @@ export default function OptimizePcPage() {
               </div>
             )}
 
-            <ul className="space-y-2">
-              {report.tweaks.map((tweak) => {
-                const risk = RISK_STYLES[tweak.riskLevel] ?? RISK_STYLES.moderate;
-                return (
-                  <li
-                    key={tweak.id}
-                    className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-foreground">{tweak.name}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{tweak.description}</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        <Badge variant="outline" className={risk.className}>
-                          {risk.label}
-                        </Badge>
-                        {tweak.requiresRestart && <Badge variant="outline">Requer reinício</Badge>}
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {STATUS_LABELS[tweak.status]}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-3">
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  A lista completa dos {report.total} ajustes
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Cada linha diz o que muda no seu dia a dia.
+                </p>
+              </div>
+
+              <div data-optimization-groups className="flex flex-col gap-3">
+                {groupedTweaks.map((group) => (
+                  <Card key={group.key} className="border-border">
+                    <CardContent className="space-y-3 p-4">
+                      <p className="text-sm font-semibold text-primary">{group.label}</p>
+                      <ul className="space-y-3">
+                        {group.tweaks.map((tweak) => {
+                          const copy = plainCopy(tweak);
+                          return (
+                            <li key={tweak.id} className="space-y-0.5">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <p className="text-xs font-medium text-foreground">{copy.title}</p>
+                                <span
+                                  className={`shrink-0 text-xs ${STATUS_CLASSES[tweak.status]}`}
+                                >
+                                  {STATUS_LABELS[tweak.status]}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">
+                                {copy.description}
+                              </p>
+                              {tweak.requiresRestart && (
+                                <p className="text-[11px] text-warning">Precisa reiniciar o PC</p>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </div>
           </section>
         </>
       )}

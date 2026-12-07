@@ -138,11 +138,20 @@ describe('PageSkeleton — cartões e formulários', () => {
     expect(countOf(container, 'column')).toBeGreaterThan(0);
   });
 
-  it('mostra a nota e a grade de áreas na análise do PC', () => {
+  it('replica a leitura simples da análise do PC, sem nota nem grade de áreas', () => {
     const { container } = renderSkeleton('analysis', { count: 4 });
 
-    expect(countOf(container, 'score')).toBe(1);
-    expect(countOf(container, 'area')).toBe(4);
+    expect(countOf(container, 'analysis-status')).toBe(1);
+    expect(countOf(container, 'analysis-progress')).toBe(1);
+    expect(countOf(container, 'analysis-group')).toBe(4);
+    expect(countOf(container, 'toolbar')).toBe(1);
+    expect(countOf(container, 'score')).toBe(0);
+    expect(countOf(container, 'area')).toBe(0);
+
+    const grupos = container.querySelector('[data-skeleton="analysis-groups"]');
+    expect(grupos).not.toBeNull();
+    expect(grupos?.className).toContain('flex-col');
+    expect(grupos?.className).not.toContain('lg:grid-cols-2');
   });
 
   it('mostra preview e controles lado a lado nos painéis de ajuste', () => {

@@ -337,34 +337,55 @@ function Comparison() {
 function Analysis({ count }: { count: number }) {
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-3">
+      <div
+        data-skeleton="analysis-status"
+        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
+      >
+        <Bar className="h-5 w-3/4 max-w-md" />
+        <Bar className="h-3 w-48" />
         <div
-          data-skeleton="score"
-          className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
+          data-skeleton="analysis-progress"
+          className="h-2 max-w-xl overflow-hidden rounded-full bg-secondary"
         >
-          <Bar className="h-4 w-1/2" />
-          <Bar className="h-10 w-2/3" />
-          <Bar className="h-3 w-full" />
+          <Bar className="h-full w-2/3 rounded-full" />
         </div>
-        <div className="rounded-xl border border-border bg-card p-5 md:col-span-2">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: count }).map((_, index) => (
-              <div
-                // biome-ignore lint/suspicious/noArrayIndexKey: placeholders estáticos, ordem fixa
-                key={index}
-                data-skeleton="area"
-                className="flex h-24 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 animate-pulse"
-              >
-                <Bar className="h-3 w-2/3" />
-                <Bar className="h-2 w-full" />
-                <Bar className="h-2 w-1/3" />
-              </div>
-            ))}
-          </div>
+        <Bar className="h-2.5 w-32" />
+        <div className="flex flex-wrap gap-6">
+          <Bar className="h-3 w-56" />
+          <Bar className="h-3 w-48" />
         </div>
       </div>
       <Toolbar />
-      <Rows count={3} />
+      <div className="space-y-3">
+        <div className="space-y-2">
+          <Bar className="h-4 w-48" />
+          <Bar className="h-3 w-64" />
+        </div>
+        <div data-skeleton="analysis-groups" className="flex flex-col gap-3">
+          {Array.from({ length: count }).map((_, index) => (
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: placeholders estáticos, ordem fixa
+              key={index}
+              data-skeleton="analysis-group"
+              className="space-y-3 rounded-xl border border-border bg-card p-4"
+            >
+              <Bar className="h-4 w-1/3" />
+              <div className="space-y-3">
+                {Array.from({ length: 3 }).map((__, row) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: placeholders estáticos, ordem fixa
+                  <div key={row} className="space-y-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <Bar className="h-3 w-2/5" />
+                      <Bar className="h-3 w-12" />
+                    </div>
+                    <Bar className="h-2.5 w-3/5" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
