@@ -19,14 +19,28 @@ export type ExecFileFn = (
   options?: { windowsHide?: boolean; encoding?: string; maxBuffer?: number }
 ) => Promise<{ stdout: string; stderr: string }>;
 
+/**
+ * Resultado da leitura de uma verificação.
+ * - `value`: o estado foi lido.
+ * - `absent`: o Windows respondeu que o valor/chave não existe, então o ajuste
+ *   comprovadamente não está aplicado (conta como pendente, não como desconhecido).
+ * - `unknown`: não foi possível ler (acesso negado, comando indisponível etc.).
+ */
+export type CheckReading =
+  | { readonly state: 'value'; readonly value: string }
+  | { readonly state: 'absent' }
+  | { readonly state: 'unknown' };
+
+export type RegistryReading = CheckReading;
+
 export interface SystemStateReader {
-  readRegistry(checks: RegistryCheck[]): Promise<Map<string, string | null>>;
+  readRegistry(checks: RegistryCheck[]): Promise<Map<string, RegistryReading>>;
   readTcp(): Promise<string | null>;
   readPower(settings: PowerSetting[]): Promise<Map<PowerSetting, string | null>>;
 }
 
-export function parseRegistryQuery(output: string, key: string): Map<string, string | null> {
-  const values = new Map<string, string | null>();
+export function parseRegistryQuery(output: string): Map<string, string> {
+  const values = new Map<string, string>();
   for (const line of output.split(/\r?\n/)) {
     const match = /^\s*(.+?\S)\s{2,}(REG_[A-Z_]+)\s{2,}(.*)$/.exec(line);
     if (!match) continue;
@@ -34,9 +48,23 @@ export function parseRegistryQuery(output: string, key: string): Map<string, str
     const type = match[2] as RegistryCheck['type'];
     values.set(name, normalizeValue(type, match[3]));
   }
-  // A chave pode existir sem o valor procurado; isso é diferente de não conseguir ler.
-  if (!values.size) values.set(`__key__:${key}`, null);
   return values;
+}
+
+function registryErrorText(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'stderr' in error) {
+    const stderr = (error as { stderr?: unknown }).stderr;
+    if (typeof stderr === 'string' && stderr) return stderr;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * O `reg query` sai com código 1 tanto para chave inexistente quanto para acesso
+ * negado. Só o texto separa "definitivamente ausente" de "não consegui ler".
+ */
+export function isMissingRegistryKey(error: unknown): boolean {
+  return /unable to find the specified registry key or value/i.test(registryErrorText(error));
 }
 
 export function parseTcpGlobal(output: string): Map<string, string> {
@@ -78,7 +106,7 @@ export function createSystemStateReader(
         byKey.set(check.key, group);
       }
 
-      const results = new Map<string, string | null>();
+      const results = new Map<string, RegistryReading>();
       for (const [key, group] of byKey) {
         try {
           const { stdout } = await exec('reg.exe', ['query', key], {
@@ -86,12 +114,20 @@ export function createSystemStateReader(
             encoding: 'utf8',
             maxBuffer: 4 * 1024 * 1024,
           });
-          const found = parseRegistryQuery(stdout, key);
+          const found = parseRegistryQuery(stdout);
           for (const check of group) {
-            results.set(checkId(check), found.get(check.value) ?? null);
+            const value = found.get(check.value);
+            // A chave foi lida: se o valor não está lá, o ajuste não foi aplicado.
+            results.set(
+              checkId(check),
+              value === undefined ? { state: 'absent' } : { state: 'value', value }
+            );
           }
-        } catch {
-          for (const check of group) results.set(checkId(check), null);
+        } catch (error) {
+          const missing = isMissingRegistryKey(error);
+          for (const check of group) {
+            results.set(checkId(check), { state: missing ? 'absent' : 'unknown' });
+          }
         }
       }
       return results;
@@ -149,24 +185,27 @@ export function createSystemStateReader(
 
 export function registryCheckValue(
   check: RegistryCheck,
-  reader: Map<string, string | null>
-): string | null {
-  return reader.get(checkId(check)) ?? null;
+  reader: Map<string, RegistryReading>
+): CheckReading {
+  return reader.get(checkId(check)) ?? { state: 'unknown' };
 }
 
-export function tcpCheckValue(check: TcpCheck, raw: string | null): string | null {
-  if (!raw) return null;
+export function tcpCheckValue(check: TcpCheck, raw: string | null): CheckReading {
+  if (!raw) return { state: 'unknown' };
   try {
     const parsed = JSON.parse(raw) as Record<string, string>;
-    return parsed[check.setting] ?? null;
+    const value = parsed[check.setting];
+    return value === undefined ? { state: 'unknown' } : { state: 'value', value };
   } catch {
-    return null;
+    return { state: 'unknown' };
   }
 }
 
 export function powerCheckValue(
   check: PowerCheck,
   values: Map<PowerSetting, string | null>
-): string | null {
-  return values.get(check.setting) ?? null;
+): CheckReading {
+  const value = values.get(check.setting);
+  if (value === undefined || value === null) return { state: 'unknown' };
+  return { state: 'value', value };
 }

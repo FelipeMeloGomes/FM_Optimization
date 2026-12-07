@@ -7,6 +7,7 @@ import type {
   OptimizationReport,
   OptimizationSummary,
   OptimizationTweakStatus,
+  OptimizationTweakStatusValue,
   ScriptEntry,
 } from '../../shared/ipc-types';
 import {
@@ -26,6 +27,7 @@ import {
 import { cancelExecution, runScriptSilently } from './script-executor';
 import { loadScripts } from './script-registry';
 import {
+  type CheckReading,
   createSystemStateReader,
   powerCheckValue,
   registryCheckValue,
@@ -43,12 +45,22 @@ function scoreFor(applied: number, verifiable: number): number | null {
   return Math.round((applied / verifiable) * 10);
 }
 
-function evaluate(check: OptimizationCheck, actual: string | null): OptimizationCheckResult {
+function evaluate(check: OptimizationCheck, reading: CheckReading): OptimizationCheckResult {
+  if (reading.state === 'value') {
+    return {
+      id: checkId(check),
+      expected: check.expected,
+      actual: reading.value,
+      ok: reading.value === check.expected,
+    };
+  }
+  // "absent" é uma resposta do Windows (o valor não existe), então o ajuste
+  // comprovadamente falta. Só "unknown" significa que não deu para verificar.
   return {
     id: checkId(check),
     expected: check.expected,
-    actual,
-    ok: actual === null ? null : actual === check.expected,
+    actual: null,
+    ok: reading.state === 'absent' ? false : null,
   };
 }
 
@@ -93,8 +105,19 @@ export async function analyzeOptimization(deps: AnalyzeDeps = {}): Promise<Optim
       }
     }
 
-    const unknown = results.some((result) => result.ok === null);
+    // Se qualquer verificação provou que o ajuste falta, ele está pendente,
+    // mesmo que outra verificação tenha ficado ilegível. Só é "desconhecido"
+    // quando nenhuma verificação falhou e alguma não pôde ser lida.
+    const hasMismatch = results.some((result) => result.ok === false);
+    const hasUnknown = results.some((result) => result.ok === null);
     const applied = results.length > 0 && results.every((result) => result.ok === true);
+    const status: OptimizationTweakStatusValue = hasMismatch
+      ? 'pending'
+      : hasUnknown
+        ? 'unknown'
+        : applied
+          ? 'applied'
+          : 'pending';
     return {
       id: entry.id,
       area: entry.area,
@@ -103,7 +126,7 @@ export async function analyzeOptimization(deps: AnalyzeDeps = {}): Promise<Optim
       riskLevel: entry.script.riskLevel ?? 'moderate',
       requiresAdmin: entry.script.requiresAdmin,
       requiresRestart: entry.script.requiresRestart === true,
-      status: unknown ? 'unknown' : applied ? 'applied' : 'pending',
+      status,
       checks: results,
     };
   });

@@ -45,6 +45,15 @@ describe('derivação de verificações a partir dos scripts reais', () => {
     ).toMatchObject({ kind: 'registry', type: 'REG_DWORD', expected: '4194304' });
   });
 
+  it('verifica a transparência na chave real do Windows', () => {
+    expect(
+      checkFor(
+        'builtin-32',
+        'registry:hkcu\\software\\microsoft\\windows\\currentversion\\themes\\personalize|enabletransparency'
+      )
+    ).toMatchObject({ kind: 'registry', type: 'REG_DWORD', expected: '0' });
+  });
+
   it('junta linhas continuadas de valores hex', () => {
     const check = parseChecks(script('cpu-16')).find((item) =>
       checkId(item).includes('win32_autogamemodedefaultprofile')
@@ -58,7 +67,10 @@ describe('derivação de verificações a partir dos scripts reais', () => {
 
   it('lê netsh set global e normaliza aliases', () => {
     expect(checkFor('builtin-18', 'tcp:rsc')).toMatchObject({ kind: 'tcp', expected: 'disabled' });
-    expect(checkFor('builtin-18', 'tcp:dca')).toMatchObject({ kind: 'tcp', expected: 'enabled' });
+    expect(checkFor('builtin-18', 'tcp:autotuninglevel')).toMatchObject({
+      kind: 'tcp',
+      expected: 'normal',
+    });
     expect(checkFor('builtin-18', 'tcp:ecncapability')).toMatchObject({
       kind: 'tcp',
       expected: 'enabled',

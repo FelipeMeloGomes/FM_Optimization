@@ -135,6 +135,25 @@ describe('internet-4 — AFD Tweaks grava na chave real do AFD', () => {
   });
 });
 
+describe('builtin-18 — so usa parametros TCP que o Windows atual aceita', () => {
+  it('nao tenta definir chimney, dca nem congestionprovider', () => {
+    expect(decode('builtin-18')).not.toMatch(/set global (?:chimney|dca|congestionprovider)=/i);
+  });
+
+  it('mantem os ajustes TCP que o Windows ainda expoe', () => {
+    const content = decode('builtin-18');
+    for (const line of [
+      'rsc=disabled',
+      'timestamps=disabled',
+      'rss=enabled',
+      'ecn=enabled',
+      'autotuninglevel=normal',
+    ]) {
+      expect(content).toContain(`set global ${line}`);
+    }
+  });
+});
+
 describe('limpezas nao apagam .log do disco inteiro', () => {
   const cleaners = ['cleaner-1', 'cleaner-4'];
 

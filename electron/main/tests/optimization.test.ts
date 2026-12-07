@@ -23,24 +23,31 @@ import {
 } from '../services/optimization';
 import { checkId, type PowerSetting, parseChecks } from '../services/optimization-checks';
 import { resolvePlan } from '../services/optimization-plan';
-import type { SystemStateReader } from '../services/system-state';
+import type { RegistryReading, SystemStateReader } from '../services/system-state';
 
 const scripts = JSON.parse(
   readFileSync(resolve(process.cwd(), 'resources/scripts.json'), 'utf-8')
 ) as ScriptEntry[];
 
-function readerWith(overrides: Map<string, string | null> = new Map()): SystemStateReader {
+function readerWith(
+  overrides: Map<string, string | null> = new Map(),
+  absent: Set<string> = new Set()
+): SystemStateReader {
   const all = resolvePlan(scripts).flatMap((entry) => parseChecks(entry.script));
-  const registry = new Map<string, string | null>();
+  const registry = new Map<string, RegistryReading>();
   const tcp = new Map<string, string>();
   const power = new Map<PowerSetting, string | null>();
 
   for (const check of all) {
     const id = checkId(check);
     const value = overrides.has(id) ? (overrides.get(id) ?? null) : check.expected;
-    if (check.kind === 'registry') registry.set(id, value);
-    else if (check.kind === 'tcp') tcp.set(check.setting, value ?? '');
-    else power.set(check.setting, value);
+    if (check.kind === 'registry') {
+      if (absent.has(id)) registry.set(id, { state: 'absent' });
+      else if (value === null) registry.set(id, { state: 'unknown' });
+      else registry.set(id, { state: 'value', value });
+    } else if (check.kind === 'tcp') {
+      if (value !== null) tcp.set(check.setting, value);
+    } else power.set(check.setting, value);
   }
 
   return {
@@ -110,7 +117,11 @@ describe('analyzeOptimization', () => {
   it('exclui do cálculo tweaks que não puderam ser verificados', async () => {
     const alvo = resolvePlan(scripts).find((entry) => entry.id === 'builtin-32');
     if (!alvo) throw new Error('builtin-32 ausente');
-    const checagem = parseChecks(alvo.script)[0];
+    // MenuShowDelay só existe no builtin-32: não contamina outro tweak do plano.
+    const checagem = parseChecks(alvo.script).find((check) =>
+      checkId(check).includes('menushowdelay')
+    );
+    if (!checagem) throw new Error('checagem menushowdelay ausente');
     const reader = readerWith(new Map([[checkId(checagem), null]]));
 
     const result = await analyzeOptimization({ scripts, reader });
@@ -118,6 +129,38 @@ describe('analyzeOptimization', () => {
     expect(status?.status).toBe('unknown');
     expect(result.unknown).toBe(1);
     expect(result.score).toBe(10);
+  });
+
+  it('trata valor ausente no Windows como pendente, não como desconhecido', async () => {
+    const alvo = resolvePlan(scripts).find((entry) => entry.id === 'tweaks-1');
+    if (!alvo) throw new Error('tweaks-1 ausente');
+    const checagem = parseChecks(alvo.script)[0];
+    if (!checagem) throw new Error('tweaks-1 sem checagens');
+    const reader = readerWith(new Map(), new Set([checkId(checagem)]));
+
+    const result = await analyzeOptimization({ scripts, reader });
+    const status = result.tweaks.find((item) => item.id === 'tweaks-1');
+    expect(status?.status).toBe('pending');
+    expect(status?.checks.find((item) => item.id === checkId(checagem))).toMatchObject({
+      actual: null,
+      ok: false,
+    });
+  });
+
+  it('dá prioridade ao valor divergente quando outra verificação ficou ilegível', async () => {
+    const alvo = resolvePlan(scripts).find((entry) => entry.id === 'builtin-32');
+    if (!alvo) throw new Error('builtin-32 ausente');
+    const [primeira, segunda] = parseChecks(alvo.script);
+    if (!primeira || !segunda) throw new Error('builtin-32 sem checagens suficientes');
+    const reader = readerWith(
+      new Map([
+        [checkId(primeira), 'valor-errado'],
+        [checkId(segunda), null],
+      ])
+    );
+
+    const result = await analyzeOptimization({ scripts, reader });
+    expect(result.tweaks.find((item) => item.id === 'builtin-32')?.status).toBe('pending');
   });
 });
 

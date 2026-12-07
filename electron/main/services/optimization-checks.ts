@@ -57,7 +57,7 @@ export const TCP_LABELS: Record<string, string> = {
   timestamps: 'RFC 1323 Timestamps',
   rss: 'Receive-Side Scaling State',
   rsc: 'Receive Segment Coalescing State',
-  dca: 'Direct Cache Acess (DCA)',
+  dca: 'Direct Cache Access (DCA)',
   qmgrlimit: 'QoM Limit',
 };
 

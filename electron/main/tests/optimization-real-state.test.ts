@@ -61,10 +61,20 @@ describe('análise contra estado real capturado', () => {
     const box = search?.checks.find((check) => check.id.includes('searchboxtaskbarmode'));
     expect(box).toMatchObject({ expected: '0', actual: '0', ok: true });
 
-    // Valores que o Windows não devolve viram unknown, nunca "pendente".
-    const semFixture = report.tweaks.flatMap((tweak) =>
-      tweak.checks.filter((check) => check.actual === null)
-    );
-    expect(semFixture.every((check) => check.ok === null)).toBe(true);
+    // Valor que não existe na chave é resposta do Windows: o ajuste falta.
+    const searchStatus = report.tweaks.find((tweak) => tweak.id === 'tweaks-1');
+    expect(searchStatus?.status).toBe('pending');
+    const chat = searchStatus?.checks.find((check) => check.id.includes('taskbarmn'));
+    expect(chat).toMatchObject({ actual: null, ok: false });
+
+    // "Desconhecido" fica só para leituras que realmente falharam: um tweak
+    // desconhecido nunca tem uma verificação que provou estar errada.
+    for (const tweak of report.tweaks) {
+      if (tweak.status !== 'unknown') continue;
+      expect(
+        tweak.checks.every((check) => check.ok !== false),
+        `${tweak.id} marcado como desconhecido mesmo tendo valor divergente`
+      ).toBe(true);
+    }
   });
 });
